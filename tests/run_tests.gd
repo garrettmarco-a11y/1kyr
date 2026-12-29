@@ -3,9 +3,12 @@ extends SceneTree
 ## Usage: godot --headless -s tests/run_tests.gd
 ## Runs every tests/test_*.gd, calls each method named test_*, and exits
 ## with code 1 if any test fails or no tests are found.
+## A test may use await. It reaches the tree through Engine.get_main_loop().
 
 
 func _initialize() -> void:
+	# The root enters the tree after _initialize; scenes need it there for _ready.
+	await process_frame
 	var passed := 0
 	var failed := 0
 	var dir := DirAccess.open("res://tests")
@@ -28,7 +31,7 @@ func _initialize() -> void:
 			var method_name: String = method["name"]
 			if not method_name.begins_with("test_"):
 				continue
-			var result = instance.call(method_name)
+			var result = await instance.call(method_name)
 			if result is String and result == "":
 				passed += 1
 				print("pass %s.%s" % [file, method_name])

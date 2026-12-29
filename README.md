@@ -5,8 +5,9 @@ AI workers take orders from a queue, other AI workers try to prove each result
 wrong, and plain code decides what gets merged. You write the design and open
 each stage; the factory plans, builds, reviews and merges the orders.
 
-The game here is a placeholder (a `Counter` script, one scene, three tests) so
-that the checks have something to run. The first stage of your game removes it.
+The game here is Thousand Year Ritual, a solo journaling game. It opens on one
+play screen (`scenes/main.tscn`): roll, carry out the prompt's steps, write, and
+start over when the game ends.
 
 ## Starting a new game
 

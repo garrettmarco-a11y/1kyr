@@ -1,0 +1,473 @@
+class_name Containers
+extends RefCounted
+## Projects, Relationships, their entries and the Archive, as in
+## hub/specs/projects-relationships-archive.md.
+##
+## A step runs one question at a time: start(step), then answer(value) until the
+## result is no longer "question". Every result is a dictionary with "result":
+##
+##   "question"   "question" holds the open question, the same as question()
+##   "done"       the step was carried out
+##   "skipped"    the step was impossible, or an "up to" step was declined
+##   "game_over"  "reason" says why
+##   "error"      "error" says why; nothing changed and the same question stands
+##
+## All but "error" also hold what the step has done so far: "entries" and
+## "containers" (ids changed), "completed_projects" (ids), and "just_completed",
+## the Projects completed by this very answer. A caller that wants to act on a
+## completion does so when "just_completed" is not empty, before it passes on the
+## next question.
+##
+## A question has the form in prompts-and-movement.md 10.1 and 10.2, except for
+## "step", which only the caller knows. Answers are the option's text; the text
+## itself for write_entry; {"option": "new", "name": ...} for a new container.
+
+const PROJECT := "project"
+const RELATIONSHIP := "relationship"
+const EXPERIMENT := "experiment"
+const ENCOUNTER := "encounter"
+
+const PENDING := "pending"
+const ACTIVE := "active"
+const ARCHIVED := "archived"
+const COMPLETED := "completed"
+const LOST := "lost"
+
+const NEW := "new"
+const NONE := "none"
+const LAST_RELATIONSHIP_LOST := "last_relationship_lost"
+
+const STEP_KINDS: Array[String] = [
+	"create_entry", "lose_entry", "move_entry", "regain_entry", "lose_container",
+]
+## Words that are options of their own and never ids.
+const OPTION_WORDS: Array[String] = [NONE, NEW, "yes", "no", EXPERIMENT, ENCOUNTER]
+
+var _limits: Dictionary
+## Id to record, in the order made. Nothing is ever removed.
+var _containers: Dictionary = {}
+var _entries: Dictionary = {}
+## Entry ids, oldest first.
+var _archive: Array[String] = []
+var _over_reason := ""
+
+# The step being carried out. _asking is the kind of the open question, or "".
+var _asking := ""
+var _step: Dictionary = {}
+var _entry_kind := ""
+var _entry_id := ""
+var _giving_up := ""
+var _saving := ""
+var _moved: Array[String] = []
+var _changed_entries: Array[String] = []
+var _changed_containers: Array[String] = []
+var _completed: Array[String] = []
+var _just_completed: Array[String] = []
+
+
+## limits is keyed by the constant names in section 2 of the spec. The two lists
+## are those of wizard.json; they are copied, and Relationships count as made first.
+func _init(limits: Dictionary, relationships: Array = [], projects: Array = []) -> void:
+	_limits = limits.duplicate()
+	_add_starting(RELATIONSHIP, relationships)
+	_add_starting(PROJECT, projects)
+
+
+## Everything on the record in every state, in the order made, as a copy:
+## "containers", "entries" and "archive" (entry ids, oldest first).
+func record() -> Dictionary:
+	return {
+		"containers": _containers.values().duplicate(true),
+		"entries": _entries.values().duplicate(true),
+		"archive": _archive.duplicate(),
+	}
+
+
+## The counts used by conditions (section 4).
+func counts() -> Dictionary:
+	return {
+		"relationships": _active_containers(RELATIONSHIP).size(),
+		"projects": _active_containers(PROJECT).size(),
+		"experiments": _entries_in([ACTIVE, ARCHIVED], EXPERIMENT).size(),
+		"encounters": _entries_in([ACTIVE, ARCHIVED], ENCOUNTER).size(),
+	}
+
+
+func slots_used() -> int:
+	return _active_containers().size()
+
+
+## Why the game ended, or "" while it goes on.
+func game_over_reason() -> String:
+	return _over_reason
+
+
+## "ready" or "skipped", judged from the record as it is now. Changes nothing.
+func status(step: Dictionary) -> String:
+	var entry_kind: String = step.get("entry_kind", "")
+	var ready := false
+	match step.get("kind", ""):
+		"create_entry":
+			ready = true
+		"lose_entry":
+			ready = not _entries_in([ACTIVE, ARCHIVED], entry_kind).is_empty()
+		"move_entry":
+			ready = not _movable(step, []).is_empty()
+		"regain_entry":
+			ready = _has_room(entry_kind) and not _entries_in([LOST], entry_kind).is_empty()
+		"lose_container":
+			ready = not _active_containers(step.get("container_kind", "")).is_empty()
+	return "ready" if ready else "skipped"
+
+
+## Begins a step and returns its first question, or "skipped".
+func start(step: Dictionary) -> Dictionary:
+	if _over_reason != "":
+		return _error("game_over")
+	if _asking != "":
+		return _error("wrong_state")
+	if not step.get("kind", "") in STEP_KINDS:
+		return _error("bad_value")
+	_step = step.duplicate(true)
+	_entry_kind = step.get("entry_kind", "")
+	_entry_id = ""
+	_giving_up = ""
+	_saving = ""
+	_moved.clear()
+	_changed_entries.clear()
+	_changed_containers.clear()
+	_completed.clear()
+	_just_completed.clear()
+	if status(step) == "skipped":
+		return _finish("skipped")
+	match _step["kind"]:
+		"create_entry":
+			return _ask("choose_entry_kind" if _entry_kind == "" else "write_entry")
+		"lose_container":
+			return _ask("give_up_container")
+	return _ask("choose_entry")
+
+
+## The open question with its options worked out afresh, or {} if none is open.
+func question() -> Dictionary:
+	if _asking == "":
+		return {}
+	var asked := {"kind": _asking, "step_kind": _step["kind"], "options": _options()}
+	match _asking:
+		"write_entry":
+			asked["entry_kind"] = _entry_kind
+		"give_up_container":
+			var last := _active_containers(RELATIONSHIP).size() == 1
+			asked["options"] = _options().map(func(id: String) -> Dictionary:
+				return {"id": id, "ends_game": last and _containers[id]["kind"] == RELATIONSHIP})
+			asked["no_room"] = _step["kind"] == "create_entry"
+			if asked["no_room"]:
+				asked["entry_id"] = _entry_id
+		"save_entry":
+			asked["container_id"] = _giving_up
+		"drop_archived":
+			asked["entry_id"] = _saving
+		"choose_entry":
+			if _step.has("up_to"):
+				asked["moves_left"] = _moves_left()
+		"place_entry":
+			asked["entry_id"] = _entry_id
+	return asked
+
+
+## Answers the open question.
+func answer(value: Variant) -> Dictionary:
+	if _over_reason != "":
+		return _error("game_over")
+	if _asking == "":
+		return _error("wrong_state")
+	if _asking == "write_entry":
+		return _answer_text(value)
+
+	var option: Variant = value
+	var new_name: Variant = ""
+	if value is Dictionary:
+		option = value.get("option")
+		new_name = value.get("name", "")
+	if not (option is String and new_name is String):
+		return _error("bad_value")
+	if not option in _options():
+		var known: bool = option in OPTION_WORDS or _containers.has(option) or _entries.has(option)
+		return _error("not_legal" if known else "unknown_id")
+
+	if _asking == "place_entry" and option == NEW:
+		new_name = new_name.strip_edges()
+		if new_name.length() < _limits["CONTAINER_NAME_MIN_LENGTH"]:
+			return _error("empty_name")
+		if new_name.length() > _limits["CONTAINER_NAME_MAX_LENGTH"]:
+			return _error("name_too_long")
+
+	_just_completed.clear()
+	match _asking:
+		"choose_entry_kind":
+			_entry_kind = option
+			return _ask("write_entry")
+		"give_up_container":
+			_giving_up = option
+			if _containers[option]["entries"].is_empty():
+				return _give_up("", "")
+			return _ask("save_entry")
+		"save_entry":
+			if option == NONE:
+				return _give_up("", "")
+			if _archive.size() < _limits["MAX_ARCHIVE_ENTRIES"]:
+				return _give_up(option, "")
+			_saving = option
+			return _ask("drop_archived")
+		"drop_archived":
+			return _give_up("", "") if option == NONE else _give_up(_saving, option)
+		"choose_entry":
+			return _answer_entry(option)
+	return _answer_place(option, new_name)
+
+
+func _answer_text(value: Variant) -> Dictionary:
+	if not value is String:
+		return _error("bad_value")
+	var text: String = value.strip_edges()
+	if text.length() < _limits["ENTRY_TEXT_MIN_LENGTH"]:
+		return _error("empty_text")
+	if text.length() > _limits["ENTRY_TEXT_MAX_LENGTH"]:
+		return _error("text_too_long")
+	_just_completed.clear()
+	_entry_id = _new_id(_entry_kind)
+	_add_entry(_entry_id, text, _entry_kind, PENDING, "")
+	_mark(_changed_entries, _entry_id)
+	return _ask("place_entry" if _has_room(_entry_kind) else "give_up_container")
+
+
+func _answer_entry(option: String) -> Dictionary:
+	if option == NONE:
+		return _finish("skipped" if _moved.is_empty() else "done")
+	if _step["kind"] == "lose_entry":
+		_take_out(option)
+		_entries[option]["state"] = LOST
+		_mark(_changed_entries, option)
+		return _finish("done")
+	_entry_id = option
+	return _ask("place_entry")
+
+
+func _answer_place(option: String, new_name: String) -> Dictionary:
+	var container_id := option
+	if option == NEW:
+		var kind := _container_kind_for(_entries[_entry_id]["kind"])
+		container_id = _new_id(kind)
+		_add_container(container_id, new_name, kind)
+	_take_out(_entry_id)
+	var container: Dictionary = _containers[container_id]
+	container["entries"].append(_entry_id)
+	_entries[_entry_id]["state"] = ACTIVE
+	_entries[_entry_id]["container_id"] = container_id
+	_mark(_changed_entries, _entry_id)
+	_mark(_changed_containers, container_id)
+	if container["kind"] == PROJECT and not _has_space(container):
+		_complete(container)
+
+	if _step["kind"] == "move_entry":
+		_moved.append(_entry_id)
+		if _moves_left() > 0 and not _movable(_step, _moved).is_empty():
+			return _ask("choose_entry")
+	return _finish("done")
+
+
+func _complete(project: Dictionary) -> void:
+	project["state"] = COMPLETED
+	for id: String in project["entries"]:
+		_entries[id]["state"] = COMPLETED
+		_mark(_changed_entries, id)
+	_completed.append(project["id"])
+	_just_completed.append(project["id"])
+
+
+## Carries out the whole of section 6 once its last question is answered.
+func _give_up(saved: String, dropped: String) -> Dictionary:
+	var container: Dictionary = _containers[_giving_up]
+	if dropped != "":
+		_archive.erase(dropped)
+		_entries[dropped]["state"] = LOST
+		_mark(_changed_entries, dropped)
+	for id: String in container["entries"]:
+		_entries[id]["state"] = ARCHIVED if id == saved else LOST
+		_mark(_changed_entries, id)
+	if saved != "":
+		_archive.append(saved)
+	container["entries"].clear()
+	container["state"] = LOST
+	_mark(_changed_containers, _giving_up)
+
+	if container["kind"] == RELATIONSHIP and _active_containers(RELATIONSHIP).is_empty():
+		_over_reason = LAST_RELATIONSHIP_LOST
+		return _finish("game_over")
+	if _step["kind"] == "create_entry":
+		return _ask("place_entry")
+	return _finish("done")
+
+
+## Removes an entry from its active container or the Archive, if it is in one.
+func _take_out(entry_id: String) -> void:
+	var entry: Dictionary = _entries[entry_id]
+	if entry["state"] == ACTIVE:
+		_containers[entry["container_id"]]["entries"].erase(entry_id)
+		_mark(_changed_containers, entry["container_id"])
+	elif entry["state"] == ARCHIVED:
+		_archive.erase(entry_id)
+
+
+## The legal options of the open question, as plain texts.
+func _options() -> Array[String]:
+	var options: Array[String] = []
+	match _asking:
+		"choose_entry_kind":
+			options = [EXPERIMENT, ENCOUNTER]
+		"give_up_container":
+			options = _active_containers(_step.get("container_kind", ""))
+		"save_entry":
+			for id: String in _entries:
+				if id in _containers[_giving_up]["entries"]:
+					options.append(id)
+			options.append(NONE)
+		"drop_archived":
+			options = _entries_in([ARCHIVED])
+			options.append(NONE)
+		"choose_entry":
+			match _step["kind"]:
+				"lose_entry":
+					options = _entries_in([ACTIVE, ARCHIVED], _entry_kind)
+				"move_entry":
+					options = _movable(_step, _moved)
+				"regain_entry":
+					options = _entries_in([LOST], _entry_kind)
+			if _step.has("up_to"):
+				options.append(NONE)
+		"place_entry":
+			if _step["kind"] == "move_entry":
+				options = _move_targets(_entry_id)
+			else:
+				options = _with_space(_entries[_entry_id]["kind"])
+				if _slot_is_free():
+					options.append(NEW)
+	return options
+
+
+func _movable(step: Dictionary, already_moved: Array) -> Array[String]:
+	return _entries_in(step["from"], step["entry_kind"]).filter(func(id: String) -> bool:
+		return not id in already_moved and not _move_targets(id).is_empty())
+
+
+func _move_targets(entry_id: String) -> Array[String]:
+	var targets := _with_space(_entries[entry_id]["kind"])
+	targets.erase(_entries[entry_id]["container_id"])
+	return targets
+
+
+func _moves_left() -> int:
+	return int(_step.get("up_to", 1)) - _moved.size()
+
+
+func _has_room(entry_kind: String) -> bool:
+	return _slot_is_free() or not _with_space(entry_kind).is_empty()
+
+
+func _slot_is_free() -> bool:
+	return slots_used() < _limits["MAX_ACTIVE_CONTAINERS"]
+
+
+func _has_space(container: Dictionary) -> bool:
+	return container["entries"].size() < _limits["MAX_ENTRIES_PER_CONTAINER"]
+
+
+## Active containers that can take an entry of this kind, in the order made.
+func _with_space(entry_kind: String) -> Array[String]:
+	return _active_containers(_container_kind_for(entry_kind)).filter(func(id: String) -> bool:
+		return _has_space(_containers[id]))
+
+
+## Ids of the active containers of one kind, or of either if kind is "".
+func _active_containers(kind: String = "") -> Array[String]:
+	var ids: Array[String] = []
+	for id: String in _containers:
+		if _containers[id]["state"] == ACTIVE and kind in ["", _containers[id]["kind"]]:
+			ids.append(id)
+	return ids
+
+
+## Ids of the entries in these states of one kind, or of either if kind is "".
+func _entries_in(states: Array, kind: String = "") -> Array[String]:
+	var ids: Array[String] = []
+	for id: String in _entries:
+		if _entries[id]["state"] in states and kind in ["", _entries[id]["kind"]]:
+			ids.append(id)
+	return ids
+
+
+func _container_kind_for(entry_kind: String) -> String:
+	return PROJECT if entry_kind == EXPERIMENT else RELATIONSHIP
+
+
+## Nothing leaves the record, so the first free number is always the next one.
+func _new_id(kind: String) -> String:
+	var n := 1
+	while _containers.has("%s_%d" % [kind, n]) or _entries.has("%s_%d" % [kind, n]):
+		n += 1
+	return "%s_%d" % [kind, n]
+
+
+func _add_starting(kind: String, list: Array) -> void:
+	for given: Dictionary in list:
+		_add_container(given["id"], given["name"], kind)
+		for entry: Dictionary in given["entries"]:
+			_containers[given["id"]]["entries"].append(entry["id"])
+			var entry_kind := EXPERIMENT if kind == PROJECT else ENCOUNTER
+			_add_entry(entry["id"], entry["text"], entry_kind, ACTIVE, given["id"])
+
+
+func _add_container(id: String, display_name: String, kind: String) -> void:
+	_containers[id] = {
+		"id": id, "name": display_name, "kind": kind, "entries": [], "state": ACTIVE,
+	}
+
+
+func _add_entry(id: String, text: String, kind: String, state: String, container_id: String) -> void:
+	_entries[id] = {
+		"id": id, "text": text, "kind": kind, "state": state, "container_id": container_id,
+	}
+
+
+func _mark(list: Array[String], id: String) -> void:
+	if not id in list:
+		list.append(id)
+
+
+func _ask(kind: String) -> Dictionary:
+	_asking = kind
+	var result := _result("question")
+	result["question"] = question()
+	return result
+
+
+func _finish(how: String) -> Dictionary:
+	_asking = ""
+	var result := _result(how)
+	if how == "game_over":
+		result["reason"] = _over_reason
+	return result
+
+
+func _result(how: String) -> Dictionary:
+	return {
+		"result": how,
+		"entries": _changed_entries.duplicate(),
+		"containers": _changed_containers.duplicate(),
+		"completed_projects": _completed.duplicate(),
+		"just_completed": _just_completed.duplicate(),
+	}
+
+
+func _error(why: String) -> Dictionary:
+	return {"result": "error", "error": why}

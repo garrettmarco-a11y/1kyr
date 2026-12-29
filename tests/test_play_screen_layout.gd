@@ -59,6 +59,10 @@ func _measure_inside(p: Shared.Play, parent: Node, area: Rect2, place: String) -
 					child.get_theme_font_size("font_size") >= SMALLEST_TEXT, true)
 		if child is Label or child is Button:
 			_measure_text(p, child, place)
+		if child is TextEdit:
+			var bar: HScrollBar = child.get_h_scroll_bar()
+			p.eq("%s scrolls sideways %s" % [child.name, place],
+					bar.visible and bar.max_value > bar.page, false)
 		_measure_inside(p, child, area, place)
 
 
@@ -67,9 +71,34 @@ func _measure_text(p: Shared.Play, shown: Control, place: String) -> void:
 	if shown.autowrap_mode == TextServer.AUTOWRAP_OFF:
 		p.eq("\"%s\" fits %s" % [shown.text, place],
 				shown.get_combined_minimum_size().x <= shown.size.x, true)
-	elif shown is Label:
+		return
+	var frame := shown.get_theme_stylebox("normal").get_minimum_size().x
+	var width := _wrapped_width(shown, shown.size.x - frame)
+	p.eq("\"%s\", %s wide, fits in %s %s" % [shown.text.left(20), width, shown.size.x - frame, place],
+			width <= shown.size.x - frame + 0.5, true)
+	if shown is Label:
 		p.eq("all lines of \"%s\" are shown %s" % [shown.text.left(20), place],
 				shown.get_visible_line_count(), shown.get_line_count())
+
+
+## The width of the longest line, when the text is wrapped to a width in the way
+## the control wraps it. A word that is not broken makes it wider than that.
+func _wrapped_width(shown: Control, width: float) -> float:
+	var breaks := TextServer.BREAK_MANDATORY | TextServer.BREAK_TRIM_EDGE_SPACES
+	match shown.autowrap_mode:
+		TextServer.AUTOWRAP_ARBITRARY:
+			breaks |= TextServer.BREAK_GRAPHEME_BOUND
+		TextServer.AUTOWRAP_WORD:
+			breaks |= TextServer.BREAK_WORD_BOUND
+		TextServer.AUTOWRAP_WORD_SMART:
+			breaks |= TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+	# A label wraps each of its paragraphs by itself, a button all of them at once.
+	var widest := 0.0
+	for text: String in shown.text.split("\n") if shown is Label else [shown.text]:
+		widest = maxf(widest, shown.get_theme_font("font").get_multiline_string_size(text,
+				HORIZONTAL_ALIGNMENT_LEFT, width, shown.get_theme_font_size("font_size"),
+				-1, breaks).x)
+	return widest
 
 
 func test_case_30_every_state_at_both_sizes() -> String:
@@ -132,6 +161,28 @@ func test_case_30_every_state_at_both_sizes() -> String:
 	for part: String in ["HistoryList", "StartOverButton"]:
 		p.eq(part + " is in view", end.encloses(p.node(part).get_global_rect()), true)
 	return p.finish()
+
+
+## Only a text with a word that is too long is broken inside its words.
+func test_options_break_only_words_that_are_too_long() -> String:
+	var give_up := {"kind": "lose_container", "container_kind": "relationship"}
+	for long: bool in [false, true]:
+		var wizard := Shared.ritual_wizard()
+		if long:
+			wizard["relationships"][0]["entries"][0]["text"] = _text
+		var p := Shared.Play.new(Shared.one_prompt([[give_up]], wizard))
+		p.press("RollButton")
+		await _measure(p, ["RequestArea", "RecordSheet"], "with long = %s" % long)
+		var first: Button = p.options()[0]
+		p.eq("broken at any letter, long = %s" % long,
+				first.autowrap_mode == TextServer.AUTOWRAP_ARBITRARY, long)
+		if long:
+			var line := first.get_theme_font("font").get_height(first.get_theme_font_size("font_size"))
+			p.eq("the whole entry is shown", first.size.y > 10 * line, true)
+		if not p.problems.is_empty():
+			return p.finish()
+		p.finish()
+	return ""
 
 
 func test_shares_of_the_left_column() -> String:

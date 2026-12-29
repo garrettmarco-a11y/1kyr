@@ -293,8 +293,76 @@ func test_the_focus_is_outlined_after_a_click_too() -> String:
 		_click(p.node(part))
 		await p.frame()
 		p.eq("focus on " + part, p.focus(), p.node(part))
-		p.eq("outline of " + part, p.node(part).has_focus(true), true)
+		_outlined(p)
 	p.eq("ticked", p.node("StationaryBox").button_pressed, true)
+	return p.finish()
+
+
+# --- The outline of the focus ---
+
+
+## Godot must draw the outline of the control with the focus, and it must be seen:
+## neither an area around it nor the control itself may cut it off. One side may
+## be missing, where the request area has scrolled just far enough.
+func _outlined(p: Shared.Play) -> void:
+	var control := p.focus()
+	p.eq("Godot draws the outline of %s" % control.name, control.has_focus(true), true)
+	if control is ScrollContainer:
+		p.eq("%s has an outline" % control.name, control.draw_focus_border, true)
+	var style: StyleBoxFlat = control.get_theme_stylebox("focus")
+	p.eq("the outline of %s has a colour" % control.name, style.border_color.a > 0.5, true)
+	var outline := control.get_global_rect()
+	var cut := {}
+	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		p.eq("the outline of %s has side %d" % [control.name, side],
+				style.get_border_width(side) > 0, true)
+		outline = outline.grow_side(side, style.get_expand_margin(side))
+	var around: Node = control
+	while around is Control:
+		if around.clip_contents or around == p.screen:
+			var seen: Rect2 = around.get_global_rect()
+			for side: Side in [SIDE_LEFT, SIDE_TOP]:
+				if outline.position[side] < seen.position[side]:
+					cut[side] = true
+				if outline.end[side] > seen.end[side]:
+					cut[side + SIDE_RIGHT] = true
+		around = around.get_parent()
+	p.eq("sides cut off the outline of %s: %s" % [control.name, cut.keys()], cut.size() <= 1, true)
+
+
+## Goes once round the screen with Tab, and looks at every control on the way.
+func _outlined_all_round(p: Shared.Play) -> void:
+	await p.frame()
+	await p.frame()
+	var first := p.focus()
+	var seen := 0
+	while seen == 0 or p.focus() != first and seen < 50:
+		_outlined(p)
+		p.key(KEY_TAB)
+		await p.frame()
+		seen += 1
+	p.eq("back at the first control", p.focus(), first)
+
+
+func test_every_control_with_the_focus_is_outlined() -> String:
+	var steps := [CHECK, {"kind": "create_character"}, {"kind": "gain_resource"}, WRITE_ENCOUNTER]
+	var p := Shared.Play.new(Shared.one_prompt([steps], {}, 1))
+	await _resize(p)
+	await _outlined_all_round(p)
+	p.press("RollButton")
+	while p.screen.game.state() == "answering" and p.problems.is_empty():
+		await _outlined_all_round(p)
+		p.answer_any()
+	p.eq("HistoryList has the focus", p.focus(), p.node("HistoryList"))
+	await _outlined_all_round(p)
+	return p.finish()
+
+
+func test_the_list_of_pack_mistakes_is_outlined() -> String:
+	var p := Shared.Play.new("user://no_such_pack")
+	await _resize(p)
+	p.eq("focus", p.focus(), p.node("PackErrors"))
+	_outlined(p)
 	return p.finish()
 
 

@@ -58,9 +58,25 @@ static func button(text: String, action: Callable) -> Button:
 	made.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	made.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	made.resized.connect(_break_long_words.bind(made))
 	made.pressed.connect(action)
 	made.gui_input.connect(_press_by_key.bind(made))
 	return made
+
+
+## A button of Godot 4.8 does not break a word that is too long for the line if
+## it comes after a line break and other words, and most of it is then cut off.
+## Only such a text is broken at any letter.
+static func _break_long_words(wrapped: Button) -> void:
+	var width := wrapped.size.x - wrapped.get_theme_stylebox("normal").get_minimum_size().x
+	if width <= 0.0:
+		return
+	var smart := (TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND
+			| TextServer.BREAK_ADAPTIVE | TextServer.BREAK_TRIM_EDGE_SPACES)
+	var needed := wrapped.get_theme_font("font").get_multiline_string_size(wrapped.text,
+			HORIZONTAL_ALIGNMENT_LEFT, width, wrapped.get_theme_font_size("font_size"), -1, smart)
+	wrapped.autowrap_mode = (TextServer.AUTOWRAP_ARBITRARY if needed.x > width
+			else TextServer.AUTOWRAP_WORD_SMART)
 
 
 ## A tick box, or with a group a radio button.
@@ -111,6 +127,10 @@ static func scroll_by_keys(area: ScrollContainer) -> void:
 	area.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	area.focus_mode = Control.FOCUS_ALL
 	area.draw_focus_border = true
+	# Godot draws this outline just outside the area, where the area cuts it off.
+	var outline: StyleBoxFlat = area.get_theme_stylebox("focus").duplicate()
+	outline.set_expand_margin_all(0)
+	area.add_theme_stylebox_override("focus", outline)
 	area.gui_input.connect(_scroll_by_key.bind(area))
 	link_arrows([area])
 

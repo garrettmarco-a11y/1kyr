@@ -1,0 +1,152 @@
+extends RefCounted
+## Case 30 of hub/specs/play-screen.md, section 13.2: the areas at the smallest
+## and the launch size, with names and entries as long as they can be, without a
+## space in them. Also the sizes of text in 2.1.
+
+const Shared := preload("res://tests/test_play_screen.gd")
+const WRITE_ENCOUNTER := Shared.WRITE_ENCOUNTER
+const SIZES: Array[Vector2] = [Vector2(1024, 600), Vector2(1280, 720)]
+const SMALLEST_TEXT := 14
+
+var _script_errors := Shared.Errors.new()
+var _name := "W".repeat(Balance.TRAIT_NAME_MAX_LENGTH)
+var _text := "W".repeat(Balance.ENTRY_TEXT_MAX_LENGTH)
+
+
+## A wizard who has only long names and texts.
+func _long_wizard() -> Dictionary:
+	var wizard := Shared.ritual_wizard()
+	wizard["concept"] = _text
+	for list: String in ["characters", "skills", "resources", "traditions", "relationships", "projects"]:
+		for item: Dictionary in wizard[list]:
+			item["name"] = _name
+			for entry: Dictionary in item.get("entries", []):
+				entry["text"] = _text
+	return wizard
+
+
+func _measure(p: Shared.Play, areas: Array, when: String) -> void:
+	for size: Vector2 in SIZES:
+		p.screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		p.screen.size = size
+		await p.frame()
+		await p.frame()
+		var place := "%s at %s" % [when, size]
+		var window := Rect2(Vector2.ZERO, size)
+		for i: int in areas.size():
+			var area: Control = p.node(areas[i])
+			var rect := area.get_global_rect()
+			p.eq("%s is in the window %s: %s" % [areas[i], place, rect],
+					window.encloses(rect) and rect.size.x > 0 and rect.size.y > 0, true)
+			for other: String in areas.slice(i + 1):
+				p.eq("%s overlaps %s %s" % [areas[i], other, place],
+						rect.intersects(p.node(other).get_global_rect()), false)
+			_measure_inside(p, area, rect, place)
+		var left := p.node(areas[-2]).get_global_rect().size.x
+		var right := p.node("RecordSheet").get_global_rect().size.x
+		p.eq("the columns are equal %s" % place, absf(left - right) <= 1.0, true)
+
+
+func _measure_inside(p: Shared.Play, parent: Node, area: Rect2, place: String) -> void:
+	for child: Node in parent.get_children():
+		if not child is Control or not child.is_visible_in_tree():
+			continue
+		var rect: Rect2 = child.get_global_rect()
+		if rect.position.x < area.position.x - 0.5 or rect.end.x > area.end.x + 0.5:
+			p.problems.append("%s sticks out %s: %s of %s" % [child, place, rect, area])
+		if child is Label or child is Button or child is LineEdit or child is TextEdit:
+			p.eq("size of the text of %s" % child,
+					child.get_theme_font_size("font_size") >= SMALLEST_TEXT, true)
+		if child is Label or child is Button:
+			_measure_text(p, child, place)
+		_measure_inside(p, child, area, place)
+
+
+## A control may be narrow enough while its text is not.
+func _measure_text(p: Shared.Play, shown: Control, place: String) -> void:
+	if shown.autowrap_mode == TextServer.AUTOWRAP_OFF:
+		p.eq("\"%s\" fits %s" % [shown.text, place],
+				shown.get_combined_minimum_size().x <= shown.size.x, true)
+	elif shown is Label:
+		p.eq("all lines of \"%s\" are shown %s" % [shown.text.left(20), place],
+				shown.get_visible_line_count(), shown.get_line_count())
+
+
+func test_case_30_every_state_at_both_sizes() -> String:
+	var playing := ["TopBar", "RollArea", "PromptArea", "RequestArea", "RecordSheet"]
+	var steps := [
+		{"kind": "check_skill"},
+		{"kind": "create_character"},
+		{"kind": "gain_resource"},
+		{"kind": "lose_entry"},
+		{"kind": "condition", "when": "project_completed", "steps": [{"kind": "gain_skill"}]},
+		WRITE_ENCOUNTER,
+		{"kind": "lose_container", "container_kind": "relationship"},
+		{"kind": "lose_container", "container_kind": "relationship"},
+		{"kind": "lose_container", "container_kind": "relationship"},
+	]
+	var p := Shared.Play.new(Shared.one_prompt([[WRITE_ENCOUNTER], steps], _long_wizard()))
+	await _measure(p, playing, "ready to roll")
+	p.press("AgeButton")
+	await _measure(p, playing, "who died of age")
+	p.pick("none")
+	for turn in 2:
+		p.press("RollButton")
+		var requests := 0
+		while p.screen.game.state() == "answering" and p.problems.is_empty() and requests < 40:
+			var kind: String = p.screen.game.request()["kind"]
+			await _measure(p, playing, "during " + kind)
+			requests += 1
+			match kind:
+				"write_entry":
+					p.node("WritingBox").text = _text
+					await _measure(p, playing, "with a long text")
+					p.press("SendButton")
+				"create_trait", "create_character":
+					p.node("NameBox").text = _name
+					p.press("SendButton")
+					await _measure(p, playing, "after a refusal of " + kind)
+					for choice: String in ["TypeChoice", "DispositionChoice"]:
+						if p.node(choice) != null:
+							p.press_button(p.node(choice).get_child(0))
+					p.press("SendButton")
+				"place_entry":
+					if p.node("NameBox") != null:
+						p.new_place(_name)
+					else:
+						p.press_button(p.options()[0])
+				"give_up_container":
+					p.press_button(p.options()[0])
+					if p.node("EndGameButton") != null:
+						await _measure(p, playing, "at the warning")
+						p.press("EndGameButton")
+				_:
+					p.press_button(p.options()[0])
+		if p.screen.game.state() == "ready_to_roll":
+			await _measure(p, playing, "after a turn")
+	p.eq("state", p.screen.game.state(), "game_over")
+	if not p.problems.is_empty():
+		return p.finish()
+	await _measure(p, ["TopBar", "EndArea", "RecordSheet"], "at the end")
+	var end := p.node("EndArea").get_global_rect()
+	for part: String in ["HistoryList", "StartOverButton"]:
+		p.eq(part + " is in view", end.encloses(p.node(part).get_global_rect()), true)
+	return p.finish()
+
+
+func test_shares_of_the_left_column() -> String:
+	var p := Shared.rolled([WRITE_ENCOUNTER])
+	p.screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	p.screen.size = SIZES[1]
+	await p.frame()
+	await p.frame()
+	var prompt := p.node("PromptArea").size.y
+	var request := p.node("RequestArea").size.y
+	p.eq("45 to 55", absf(prompt / (prompt + request) - 0.45) < 0.01, true)
+	p.eq("four lines to write in", p.node("WritingBox").get_visible_line_count() in [4, 5], true)
+	return p.finish()
+
+
+## This must stay the last test in the file.
+func test_no_test_above_stopped_at_a_script_error() -> String:
+	return _script_errors.finish()

@@ -107,6 +107,18 @@ func test_case_20_the_length_comes_from_the_pack() -> String:
 	return _check([3], [10, 1], [3, 2], {"went_past_last": true}, _new_game([3, 3, 3]))
 
 
+## In cases 18 and 19 the dice point at 16, which would also wrap to prompt 8.
+## Here they point at 10, which would wrap to prompt 2.
+func test_no_wrap_stops_at_the_last_where_wrapping_would_not() -> String:
+	return _check([7], [4, 1], [8, 1], {"went_past_last": true}, _new_game(SHAPE, false))
+
+
+func test_no_wrap_and_none_left_where_wrapping_would_find_one() -> String:
+	return _check([8, 8, 8, 7], [4, 1], [0, 0],
+			{"no_entries_left": true, "went_past_last": true, "passed": [8]},
+			_new_game(SHAPE, false))
+
+
 func test_no_wrap_passes_forward_to_a_later_prompt() -> String:
 	return _check([4, 4, 4, 6], [1, 3], [5, 1], {"passed": [4]}, _new_game(SHAPE, false))
 

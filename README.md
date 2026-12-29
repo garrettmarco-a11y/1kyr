@@ -144,3 +144,9 @@ A single worker can still be run on its own, for example to debug one role:
 A GitHub Issues mirror of the queue, spending limits across orders beyond the
 launcher's budget, and a windowed player session (the player role can only run
 headless for now).
+
+## License
+
+The code is open source under the [MIT License](LICENSE). The prompts, rules,
+prompt packs and design documents are not: all rights in them are reserved.
+[COPYRIGHT.md](COPYRIGHT.md) lists which files each one covers.

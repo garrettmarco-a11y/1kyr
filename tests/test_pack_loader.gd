@@ -3,6 +3,8 @@ extends RefCounted
 ## Case numbers are those of hub/specs/prompt-pack-format.md, section 11.
 
 const P1E1 := "prompt 1 > entry 1"
+const ABSENT := "<absent>"
+const LAST_STEPS := ["prompts", 1, "entries", 0, "steps"]
 
 const TP_SETTINGS := '{"name": "Test Pack", "wraps": true, "prompt_limit": 2}'
 const TP_PROMPTS := """{
@@ -66,20 +68,23 @@ func test_case_05_test_pack_loads() -> String:
 	var pack: Variant = _load(tp)["pack"]
 	if pack == null:
 		return _fails(tp)
-	var step: Dictionary = _entry(pack["prompts"])["steps"][2]["steps"][0]
+	# The whole pack: the files, with ints for floats and the defaults filled in.
+	var expected: Dictionary = tp["pack.json"]
+	expected.merge(tp["prompts.json"])
+	expected["wizard"] = tp["wizard.json"]
+	expected["prompt_limit"] = 2
+	expected["prompts"][0]["number"] = 1
+	expected["prompts"][1]["number"] = 2
+	_entry(expected["prompts"])["steps"][1]["pick"] = 1
+	expected["wizard"]["characters"][0].merge({"description": "", "is_heir": false})
+	expected["wizard"]["characters"][1].merge({"description": ""})
+	expected["wizard"]["resources"][0].merge({"stationary": false})
 	return _all([
-		[pack["name"], "Test Pack"],
-		[pack["wraps"], true],
-		[typeof(pack["prompt_limit"]), TYPE_INT],
-		[typeof(pack["prompts"][0]["number"]), TYPE_INT],
-		[typeof(pack["prompts"][1]["number"]), TYPE_INT],
-		[typeof(_entry(pack["prompts"])["steps"][1]["pick"]), TYPE_INT],
-		[pack["wizard"]["characters"][0]["is_heir"], false],
-		[pack["wizard"]["characters"][0]["description"], ""],
-		[pack["wizard"]["characters"][1]["is_heir"], true],
-		[pack["wizard"]["resources"][0]["stationary"], false],
-		[pack["wizard"]["traditions"][0]["linked_id"], "rope"],
-		[step, {"kind": "move_entry", "entry_kind": "experiment", "from": ["archived"]}],
+		[_get_in(pack, ["wizard", "characters", 0, "is_heir"]), false],
+		[_get_in(pack, ["wizard", "characters", 0, "description"]), ""],
+		[_get_in(pack, ["wizard", "resources", 0, "stationary"]), false],
+		[_get_in(pack, ["prompts", 0, "entries", 0, "steps", 2, "steps", 0, "up_to"]), ABSENT],
+		[pack, expected],
 	])
 
 
@@ -92,10 +97,8 @@ func test_case_06_prompt_limit_values() -> String:
 	if whole["pack"] == null or none["pack"] == null:
 		return "did not load: %s %s" % [whole["errors"], none["errors"]]
 	return _all([
-		[typeof(whole["pack"]["prompt_limit"]), TYPE_INT],
-		[whole["pack"]["prompt_limit"], 2],
-		[none["pack"].has("prompt_limit"), true],
-		[none["pack"]["prompt_limit"], null],
+		[_get_in(whole, ["pack", "prompt_limit"]), 2],
+		[_get_in(none, ["pack", "prompt_limit"]), null],
 	])
 
 
@@ -107,11 +110,12 @@ func test_case_07_every_example_step_loads() -> String:
 		var pack: Variant = _load(tp)["pack"]
 		if pack == null:
 			return "%s: %s" % [text, _fails(tp)]
-		var loaded: Dictionary = pack["prompts"][1]["entries"][0]["steps"][0]
-		if loaded.keys() != step.keys() and step["kind"] != "uncheck":
-			return "%s: fields became %s" % [text, loaded.keys()]
-		if loaded.has("up_to") and typeof(loaded["up_to"]) != TYPE_INT:
-			return "up_to is not an int"
+		for field: String in ["pick", "up_to"]:
+			if step.has(field):
+				step[field] = int(step[field])
+		var problem := _all([[_get_in(pack, LAST_STEPS), [step]]])
+		if problem != "":
+			return "%s: %s" % [text, problem]
 	return ""
 
 
@@ -121,7 +125,7 @@ func test_case_08_text_is_trimmed() -> String:
 	var pack: Variant = _load(tp)["pack"]
 	if pack == null:
 		return _fails(tp)
-	return _all([[pack["prompts"][1]["entries"][0]["text"], "The bell stops."]])
+	return _all([[_get_in(pack, ["prompts", 1, "entries", 0, "text"]), "The bell stops."]])
 
 
 func test_case_09_pick_may_exceed_the_options() -> String:
@@ -143,7 +147,7 @@ func test_only_if_none_fits_is_filled_in_on_steps() -> String:
 	var pack: Variant = _load(tp)["pack"]
 	if pack == null:
 		return _fails(tp)
-	return _all([[pack["prompts"][1]["entries"][0]["steps"],
+	return _all([[_get_in(pack, LAST_STEPS),
 			[{"kind": "create_character", "if_none_fits": false}, {"kind": "lose_resource"}]]])
 
 
@@ -158,10 +162,12 @@ func test_a_second_load_starts_clean() -> String:
 	var loader := PackLoader.new()
 	var tp := _tp()
 	var good := _write(tp)
-	var first: Dictionary = loader.load_pack(good)
-	var broken: Dictionary = loader.load_pack("user://no_such_pack")
-	var again: Dictionary = loader.load_pack(good)
+	var first := _load_folder(good, loader)
+	var broken := _load_folder("user://no_such_pack", loader)
+	var again := _load_folder(good, loader)
 	_remove(good)
+	if first["pack"] == null:
+		return _fails(tp)
 	return _all([
 		[first["errors"], []], [broken["errors"].size(), 3], [again["errors"], []],
 		[again["pack"], first["pack"]],
@@ -177,8 +183,7 @@ func test_case_12_missing_wizard_file() -> String:
 
 
 func test_case_13_missing_folder() -> String:
-	var result: Dictionary = PackLoader.new().load_pack("user://no_such_pack")
-	return _compare(result, [
+	return _compare(_load_folder("user://no_such_pack"), [
 		["pack.json", "missing_file", ""],
 		["prompts.json", "missing_file", ""],
 		["wizard.json", "missing_file", ""],
@@ -201,8 +206,9 @@ func test_utf8_is_kept_and_anything_else_refused() -> String:
 	var tp := _tp()
 	tp["pack.json"] = TP_SETTINGS.replace("Test Pack", "Café — 魔")
 	var pack: Variant = _load(tp)["pack"]
-	if pack == null or pack["name"] != "Café — 魔":
-		return "UTF-8 text was not kept: %s" % [pack]
+	var kept := _all([[_get_in(pack, ["name"]), "Café — 魔"]])
+	if kept != "":
+		return "UTF-8 text was not kept: " + kept
 	tp["pack.json"] = PackedByteArray([0xEF, 0xBB, 0xBF]) + TP_SETTINGS.to_utf8_buffer()
 	var problem := _fails(tp)
 	if problem != "":
@@ -524,7 +530,7 @@ func test_link_left_out_is_empty() -> String:
 	var pack: Variant = _load(tp)["pack"]
 	if pack == null:
 		return _fails(tp)
-	return _all([[pack["wizard"]["traditions"][0]["linked_id"], ""]])
+	return _all([[_get_in(pack, ["wizard", "traditions", 0, "linked_id"]), ""]])
 
 
 func test_case_45_mundane_heir() -> String:
@@ -609,9 +615,18 @@ func test_order_inside_an_object() -> String:
 
 func test_case_51_error_as_a_person_sees_it() -> String:
 	var tp := _with_first_step({"kind": "check_skill", "type": "magic"})
-	var line := PackLoader.describe_error(_load(tp)["errors"][0])
+	var in_place := _load(tp)
+	var problem := _compare(in_place, [["prompts.json", "bad_value", P1E1 + " > step 1 > type"]])
+	if problem != "":
+		return problem
+	var line := PackLoader.describe_error(in_place["errors"][0])
+	tp = _tp()
 	tp["pack.json"] = "[]"
-	var no_place := PackLoader.describe_error(_load(tp)["errors"][0])
+	var at_top := _load(tp)
+	problem = _compare(at_top, [["pack.json", "bad_type", ""]])
+	if problem != "":
+		return problem
+	var no_place := PackLoader.describe_error(at_top["errors"][0])
 	return _all([
 		[line, "prompts.json: prompt 1 > entry 1 > step 1 > type: "
 				+ "\"magic\" is not allowed; use \"mundane\" or \"magical\"."],
@@ -684,9 +699,31 @@ func _remove(folder: String) -> void:
 
 func _load(files: Dictionary) -> Dictionary:
 	var folder := _write(files)
-	var result: Dictionary = PackLoader.new().load_pack(folder)
+	var result := _load_folder(folder)
 	_remove(folder)
 	return result
+
+
+## Always holds "pack" and "errors", even if the loader stops on a script error.
+func _load_folder(folder: String, loader := PackLoader.new()) -> Dictionary:
+	var result: Dictionary = loader.load_pack(folder)
+	if result.has_all(["pack", "errors"]):
+		return result
+	return {"pack": null, "errors": [{"file": "", "place": "", "code": "no_result",
+			"message": "the loader returned %s" % result}]}
+
+
+## What is at the end of the path, or ABSENT. A plain ["field"] that is not there
+## would stop the test with a script error, and the runner counts that as a pass.
+func _get_in(value: Variant, path: Array) -> Variant:
+	for key: Variant in path:
+		if value is Dictionary and value.has(key):
+			value = value[key]
+		elif value is Array and key is int and key < value.size():
+			value = value[key]
+		else:
+			return ABSENT
+	return value
 
 
 ## Loads the files and expects exactly these errors, each [file, code, place].
@@ -698,6 +735,8 @@ func _fails(files: Dictionary, expected: Array = [], named: Array = []) -> Strin
 func _compare(result: Dictionary, expected: Array, named: Array = []) -> String:
 	var found := []
 	for error: Dictionary in result["errors"]:
+		if not error.has_all(["file", "place", "code", "message"]):
+			return "an error lacks a part: %s" % error
 		found.append([error["file"], error["code"], error["place"]])
 		if error["message"] == "":
 			return "an error has no message: %s" % error

@@ -5,36 +5,41 @@ extends RefCounted
 
 const PACK := "res://assets/packs/ritual"
 const SPEC := "res://hub/specs/prompt-pack-format.md"
+const ABSENT := "<absent>"
 const FILES: Array[String] = ["pack.json", "prompts.json", "wizard.json"]
 
 
 func test_case_01_settings_and_size() -> String:
-	var result: Dictionary = PackLoader.new().load_pack(PACK)
-	if result["pack"] == null:
-		return "errors: %s" % [result["errors"]]
-	var pack: Dictionary = result["pack"]
+	var unusable := _pack_problem()
+	if unusable != "":
+		return unusable
+	var pack := _pack()
 	var sizes := []
 	for prompt: Dictionary in pack["prompts"]:
-		sizes.append(prompt["entries"].size())
-	return _same([pack["name"], pack["wraps"], pack["prompt_limit"], sizes, result["errors"]],
-			["Thousand Year Ritual", true, 12, [3, 1, 3, 3, 3, 3, 3, 3], []])
+		sizes.append(prompt.get("entries", []).size())
+	return _same([pack.get("name"), pack.get("wraps"), pack.get("prompt_limit"), sizes],
+			["Thousand Year Ritual", true, 12, [3, 1, 3, 3, 3, 3, 3, 3]])
 
 
 func test_case_02_texts_and_steps_equal_the_table() -> String:
+	var unusable := _pack_problem()
+	if unusable != "":
+		return unusable
 	var rows := _spec_rows()
 	if rows.size() != 22:
 		return "expected 22 rows in the spec, found %d" % rows.size()
 	var found := {}
 	for prompt: Dictionary in _pack()["prompts"]:
-		for i: int in prompt["entries"].size():
-			found["%d%s" % [prompt["number"], "abc"[i]]] = prompt["entries"][i]
+		var entries: Array = prompt.get("entries", [])
+		for i in entries.size():
+			found["%s%s" % [prompt.get("number"), char("a".unicode_at(0) + i)]] = entries[i]
 	if found.keys() != rows.keys():
 		return "expected entries %s, got %s" % [rows.keys(), found.keys()]
 	for row: String in rows:
 		var problem := _same(found[row], rows[row])
 		if problem != "":
 			return "%s: %s" % [row, problem]
-	if not found["8c"]["text"].contains("paramour"):
+	if not str(_get_in(found, ["8c", "text"])).contains("paramour"):
 		return "8c does not hold \"paramour\""
 	var misspelt := RegEx.create_from_string("(?i)\\bparamor\\b")
 	if misspelt.search(FileAccess.get_file_as_string(PACK + "/prompts.json")) != null:
@@ -43,6 +48,9 @@ func test_case_02_texts_and_steps_equal_the_table() -> String:
 
 
 func test_case_03_wizard_equals_the_spec() -> String:
+	var unusable := _pack_problem()
+	if unusable != "":
+		return unusable
 	var spec := FileAccess.get_file_as_string(SPEC)
 	var block := spec.get_slice("### 7.3", 1).get_slice("```json", 1).get_slice("```", 0)
 	var expected: Variant = JSON.parse_string(block)
@@ -52,7 +60,7 @@ func test_case_03_wizard_equals_the_spec() -> String:
 		character.merge({"description": "", "is_heir": false})
 	for resource: Dictionary in expected["resources"]:
 		resource.merge({"stationary": false})
-	var wizard: Dictionary = _pack()["wizard"]
+	var wizard: Dictionary = _pack().get("wizard", {})
 	var problem := _same(wizard, expected)
 	if problem != "":
 		return problem
@@ -70,12 +78,15 @@ func test_case_03_wizard_equals_the_spec() -> String:
 	for resource: Dictionary in wizard["resources"]:
 		if resource["stationary"]:
 			stationary.append(resource["id"])
-	return _same([sizes, heirs, stationary, wizard["traditions"][0]["linked_id"]],
+	return _same([sizes, heirs, stationary, _get_in(wizard, ["traditions", 0, "linked_id"])],
 			[[3, 3, 4, 1, 2, 2, 1, 1, 1, 1], ["wren"], ["rented_apartment"], "grimoire"])
 
 
 ## The loading part of cases 52 and 53. The roll comes with the turn engine.
 func test_case_52_and_53_a_changed_prompt_needs_no_script() -> String:
+	var unusable := _pack_problem()
+	if unusable != "":
+		return unusable
 	var prompts: Dictionary = JSON.parse_string(
 			FileAccess.get_file_as_string(PACK + "/prompts.json"))
 	prompts["prompts"][1]["entries"][0] = {
@@ -85,17 +96,20 @@ func test_case_52_and_53_a_changed_prompt_needs_no_script() -> String:
 	var changed := _load_with_prompts(prompts)
 	if changed["pack"] == null:
 		return "errors: %s" % [changed["errors"]]
-	var problem := _same(changed["pack"]["prompts"][1]["entries"][0], {
+	var problem := _same(_get_in(changed, ["pack", "prompts", 1, "entries", 0]), {
 		"text": "A letter arrives. Who sent it?",
 		"steps": [{"kind": "gain_skill", "type": "mundane"}],
 	})
 	if problem != "":
 		return "case 52: " + problem
-	problem = _same(_pack()["prompts"][1]["entries"][0], _spec_rows()["2a"])
+	problem = _same(_get_in(_pack(), ["prompts", 1, "entries", 0]), _spec_rows().get("2a"))
 	return "" if problem == "" else "case 53: " + problem
 
 
 func test_case_54_a_ninth_prompt() -> String:
+	var unusable := _pack_problem()
+	if unusable != "":
+		return unusable
 	var prompts: Dictionary = JSON.parse_string(
 			FileAccess.get_file_as_string(PACK + "/prompts.json"))
 	prompts["prompts"].append(
@@ -103,17 +117,22 @@ func test_case_54_a_ninth_prompt() -> String:
 	var result := _load_with_prompts(prompts)
 	if result["pack"] == null:
 		return "errors: %s" % [result["errors"]]
-	return _same([result["pack"]["prompts"].size(), result["pack"]["prompts"][8]["number"]], [9, 9])
+	return _same([_get_in(result, ["pack", "prompts", 8]), _get_in(result, ["pack", "prompts", 9])],
+			[{"number": 9, "entries": [{"text": "A ninth bell.", "steps": []}]}, ABSENT])
 
 
 func test_case_55_no_prompt_text_in_scripts() -> String:
+	var unusable := _pack_problem()
+	if unusable != "":
+		return unusable
 	var scripts := _scripts_in("res://scripts")
 	if not scripts.has("res://scripts/sim/pack_loader.gd"):
 		return "the search did not reach the loader"
 	var openings := []
 	for prompt: Dictionary in _pack()["prompts"]:
-		for entry: Dictionary in prompt["entries"]:
-			openings.append(entry["text"].left(30))
+		for entry: Dictionary in prompt.get("entries", []):
+			if entry.has("text"):
+				openings.append(entry["text"].left(30))
 	if openings.size() != 22:
 		return "expected 22 texts, got %d" % openings.size()
 	for path: String in scripts:
@@ -126,8 +145,40 @@ func test_case_55_no_prompt_text_in_scripts() -> String:
 
 # --- Helpers ---
 
+## The loaded pack, or {} if it does not load.
 func _pack() -> Dictionary:
-	return PackLoader.new().load_pack(PACK)["pack"]
+	var pack: Variant = _load(PACK)["pack"]
+	return {} if pack == null else pack
+
+
+## Every test that uses the pack asks this first. A test that stops on a script
+## error returns "", which the runner counts as a pass.
+func _pack_problem() -> String:
+	var result := _load(PACK)
+	if result["pack"] == null or result["errors"] != []:
+		return "the pack does not load: %s" % [result["errors"]]
+	var prompts: Variant = _get_in(result, ["pack", "prompts"])
+	if not prompts is Array or prompts.size() != 8:
+		return "the pack does not hold 8 prompts"
+	return ""
+
+
+## Always holds "pack" and "errors", even if the loader stops on a script error.
+func _load(folder: String) -> Dictionary:
+	var result: Dictionary = PackLoader.new().load_pack(folder)
+	return result if result.has_all(["pack", "errors"]) else {"pack": null, "errors": ["no result"]}
+
+
+## What is at the end of the path, or ABSENT.
+func _get_in(value: Variant, path: Array) -> Variant:
+	for key: Variant in path:
+		if value is Dictionary and value.has(key):
+			value = value[key]
+		elif value is Array and key is int and key < value.size():
+			value = value[key]
+		else:
+			return ABSENT
+	return value
 
 
 ## Section 8 of the spec: "1a" to the entry as it should be loaded.
@@ -174,7 +225,7 @@ func _load_with_prompts(prompts: Dictionary) -> Dictionary:
 		var file := FileAccess.open(folder.path_join(file_name), FileAccess.WRITE)
 		file.store_string(text)
 		file.close()
-	var result: Dictionary = PackLoader.new().load_pack(folder)
+	var result := _load(folder)
 	for file_name in FILES:
 		DirAccess.remove_absolute(folder.path_join(file_name))
 	DirAccess.remove_absolute(folder)

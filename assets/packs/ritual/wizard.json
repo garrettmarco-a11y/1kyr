@@ -1,0 +1,54 @@
+{
+  "concept": "a competent city professional in Portland, Oregon, who turns to the occult out of boredom with a life they never chose.",
+  "characters": [
+    {"id": "dana", "name": "Dana", "description": "a sister", "type": "mundane", "disposition": "friendly"},
+    {"id": "marcus", "name": "Marcus", "description": "a manager", "type": "mundane", "disposition": "neutral"},
+    {"id": "wren", "name": "Wren", "description": "a bookseller's apprentice", "type": "magical", "disposition": "friendly", "is_heir": true}
+  ],
+  "skills": [
+    {"id": "read_the_room", "name": "Read the Room", "type": "mundane"},
+    {"id": "work_through_the_night", "name": "Work Through the Night", "type": "mundane"},
+    {"id": "draw_a_warding_circle", "name": "Draw a Warding Circle", "type": "magical"}
+  ],
+  "resources": [
+    {"id": "rented_apartment", "name": "A Rented Apartment", "type": "mundane", "stationary": true},
+    {"id": "savings_account", "name": "A Modest Savings Account", "type": "mundane"},
+    {"id": "fountain_pen", "name": "My Grandmother's Fountain Pen", "type": "mundane"},
+    {"id": "grimoire", "name": "A Water-Stained Grimoire", "type": "magical"}
+  ],
+  "traditions": [
+    {"id": "patient_book_magic", "name": "Patient Book-Magic", "linked_id": "grimoire"}
+  ],
+  "relationships": [
+    {
+      "id": "family",
+      "name": "Family",
+      "entries": [
+        {"id": "chalk_on_the_floorboards", "text": "Dana finds chalk on my floorboards; I tell her it is for yoga."}
+      ]
+    },
+    {
+      "id": "the_office",
+      "name": "The Office",
+      "entries": [
+        {"id": "a_report_i_forgot", "text": "Marcus praises a report I do not remember writing; I thank him and go home early."}
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "learn_to_read_the_grimoire",
+      "name": "Learn to Read the Grimoire",
+      "entries": [
+        {"id": "until_the_ink_moves", "text": "I copy one page of the grimoire until the ink moves; I do not sleep."}
+      ]
+    },
+    {
+      "id": "prove_it_was_real",
+      "name": "Prove It Was Real",
+      "entries": [
+        {"id": "warding_an_empty_room", "text": "Wren and I ward an empty room; something knocks from inside."}
+      ]
+    }
+  ]
+}

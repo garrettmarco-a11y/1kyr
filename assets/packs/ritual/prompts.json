@@ -1,0 +1,272 @@
+{
+  "prompts": [
+    {
+      "number": 1,
+      "entries": [
+        {
+          "text": "An explosion rocks your sanctum. Months of work burns, but perhaps worse, a friendly Mundane is caught in the blast. Lose an Experiment and kill a friendly Mundane Character. How do you clean up this mess? Gain a Skill related to a new Encounter.",
+          "steps": [
+            {"kind": "lose_entry", "entry_kind": "experiment"},
+            {"kind": "kill_character", "type": "mundane", "disposition": "friendly"},
+            {"kind": "gain_skill"},
+            {"kind": "create_entry", "entry_kind": "encounter"}
+          ]
+        },
+        {
+          "text": "Rebuilding after heavy damage strains your body and mind. Check a Skill or lose a Resource. How do you deal with the stress?",
+          "steps": [
+            {
+              "kind": "choice",
+              "pick": 1,
+              "options": [[{"kind": "check_skill"}], [{"kind": "lose_resource"}]]
+            }
+          ]
+        },
+        {
+          "text": "A fresh slate proves an unexpected boon. You may move up to two Experiments, active or archived, among your Projects. If moving an Experiment completes a Project, gain a Magical Resource and a Magical Skill.",
+          "steps": [
+            {
+              "kind": "move_entry",
+              "entry_kind": "experiment",
+              "from": ["active", "archived"],
+              "up_to": 2
+            },
+            {
+              "kind": "condition",
+              "when": "project_completed",
+              "steps": [
+                {"kind": "gain_resource", "type": "magical"},
+                {"kind": "gain_skill", "type": "magical"}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "entries": [
+        {
+          "text": "You've used subtle magics your whole life without knowing it. When has it best worked in your mundane life's favor? Gain a Resource.",
+          "steps": [
+            {"kind": "gain_resource"}
+          ]
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "entries": [
+        {
+          "text": "Your personal life has taken a back seat to magical pursuits. Create a new Encounter with a friendly Mundane Character, making a new one if necessary. How does your obsession with the arcane alienate them? Gain a Magical Skill.",
+          "steps": [
+            {
+              "kind": "create_character",
+              "type": "mundane",
+              "disposition": "friendly",
+              "if_none_fits": true
+            },
+            {"kind": "create_entry", "entry_kind": "encounter"},
+            {"kind": "gain_skill", "type": "magical"}
+          ]
+        },
+        {
+          "text": "There's no time for things like bathing and eating -- you must complete your work! You may move an Experiment from your Archive to an active Project or regain a lost Experiment. If you have more Relationships than Experiments, lose a Relationship.",
+          "steps": [
+            {
+              "kind": "optional",
+              "steps": [
+                {
+                  "kind": "choice",
+                  "pick": 1,
+                  "options": [
+                    [{"kind": "move_entry", "entry_kind": "experiment", "from": ["archived"]}],
+                    [{"kind": "regain_entry", "entry_kind": "experiment"}]
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "condition",
+              "when": "more_relationships_than_experiments",
+              "steps": [{"kind": "lose_container", "container_kind": "relationship"}]
+            }
+          ]
+        },
+        {
+          "text": "Greatness approaches. The end of your work is in sight. Create an Experiment. If this completes a Project, gain a Tradition. What does this achievement cost you? Check a Skill and lose a Resource.",
+          "steps": [
+            {"kind": "create_entry", "entry_kind": "experiment"},
+            {
+              "kind": "condition",
+              "when": "project_completed",
+              "steps": [{"kind": "gain_tradition"}]
+            },
+            {"kind": "check_skill"},
+            {"kind": "lose_resource"}
+          ]
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "entries": [
+        {
+          "text": "Obsession is key to breakthrough. Create a new Experiment or Uncheck an old one. What do you have to push aside so you can concentrate? Lose any Resource or Skill.",
+          "steps": [
+            {
+              "kind": "choice",
+              "pick": 1,
+              "options": [
+                [{"kind": "create_entry", "entry_kind": "experiment"}],
+                [{"kind": "uncheck", "traits": ["skill"]}]
+              ]
+            },
+            {
+              "kind": "choice",
+              "pick": 1,
+              "options": [[{"kind": "lose_resource"}], [{"kind": "lose_skill"}]]
+            }
+          ]
+        },
+        {
+          "text": "Long hours lead to sleepless nights. You doze during mundane and magical activities, but worst of all, a malignant Magical Character has infected or infested you -- create one if necessary. How are you able to drive it off? Create an experiment and check a Skill.",
+          "steps": [
+            {
+              "kind": "create_character",
+              "type": "magical",
+              "disposition": "hostile",
+              "if_none_fits": true
+            },
+            {"kind": "create_entry", "entry_kind": "experiment"},
+            {"kind": "check_skill"}
+          ]
+        },
+        {
+          "text": "The chance for vengeance is at hand. Check a Skill and kill any Character. How do you justify your actions? Create an Encounter or Experiment. If you killed a Magical Character, gain a Magical Resource.",
+          "steps": [
+            {"kind": "check_skill"},
+            {"kind": "kill_character"},
+            {"kind": "create_entry"},
+            {
+              "kind": "condition",
+              "when": "magical_character_killed",
+              "steps": [{"kind": "gain_resource", "type": "magical"}]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "entries": [
+        {
+          "text": "An opportunity presents itself to acquire a magical Resource from another magician. Create a Magical Character. Why are they willing to help you? Check a skill or lose a Resource. Create a new Encounter and gain a Magical Resource.",
+          "steps": [
+            {"kind": "create_character", "type": "magical"},
+            {
+              "kind": "choice",
+              "pick": 1,
+              "options": [[{"kind": "check_skill"}], [{"kind": "lose_resource"}]]
+            },
+            {"kind": "create_entry", "entry_kind": "encounter"},
+            {"kind": "gain_resource", "type": "magical"}
+          ]
+        },
+        {
+          "text": "The item is defective in some way, perhaps even harmful. Start an Experiment and lose a Resource.",
+          "steps": [
+            {"kind": "create_entry", "entry_kind": "experiment"},
+            {"kind": "lose_resource"}
+          ]
+        },
+        {
+          "text": "Dangerous materials must be properly disposed of. Lose an Experiment or Resource. How do you accomplish this task without harming yourself?",
+          "steps": [
+            {
+              "kind": "choice",
+              "pick": 1,
+              "options": [[{"kind": "lose_entry", "entry_kind": "experiment"}], [{"kind": "lose_resource"}]]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "entries": [
+        {
+          "text": "Slow and steady progress is an earnest goal. Create a new Experiment and gain a Skill.",
+          "steps": [
+            {"kind": "create_entry", "entry_kind": "experiment"},
+            {"kind": "gain_skill"}
+          ]
+        },
+        {
+          "text": "Dedication to magical craft leads to mundane success. Create an Encounter and gain a Resource.",
+          "steps": [
+            {"kind": "create_entry", "entry_kind": "encounter"},
+            {"kind": "gain_resource"}
+          ]
+        },
+        {
+          "text": "Routine can have its downsides. Time passes without you noticing. Lose a Tradition.",
+          "steps": [
+            {"kind": "lose_tradition"}
+          ]
+        }
+      ]
+    },
+    {
+      "number": 7,
+      "entries": [
+        {
+          "text": "You seek the outdoors for a respite. There you have an Encounter with a stranger. Why does it leave you feeling paranoid?",
+          "steps": [
+            {"kind": "create_entry", "entry_kind": "encounter"}
+          ]
+        },
+        {
+          "text": "Mundane people don't treat you the same as your magic grows in strength. Create an Encounter with a new Mundane Character who is startled by your presence in mundane life. What do they see about you that others don't?",
+          "steps": [
+            {"kind": "create_character", "type": "mundane"},
+            {"kind": "create_entry", "entry_kind": "encounter"}
+          ]
+        },
+        {
+          "text": "Setbacks in your magical studies are bad enough, but a mundane life rife with conflict and barriers cannot stand for long. Pick two: Check a skill, or lose a Resource.",
+          "steps": [
+            {
+              "kind": "choice",
+              "pick": 2,
+              "options": [[{"kind": "check_skill"}], [{"kind": "lose_resource"}]]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 8,
+      "entries": [
+        {
+          "text": "It's made known that you have a suitor -- though stalker might be a better description. Create a Character. How do they complicate your Mundane life? Are they what they seem?",
+          "steps": [
+            {"kind": "create_character"}
+          ]
+        },
+        {
+          "text": "You endure the affections of a character. Lose an Experiment. What hold do they have over you?",
+          "steps": [
+            {"kind": "lose_entry", "entry_kind": "experiment"}
+          ]
+        },
+        {
+          "text": "Your paramour and apprentice bicker over your attention. Eventually their squabble turns violent. Kill a Character. How do you move forward?",
+          "steps": [
+            {"kind": "kill_character"}
+          ]
+        }
+      ]
+    }
+  ]
+}

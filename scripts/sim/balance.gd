@@ -22,6 +22,8 @@ const CONTAINER_NAME_MIN_LENGTH := 1
 const CONTAINER_NAME_MAX_LENGTH := 80
 const ENTRY_TEXT_MIN_LENGTH := 1
 const ENTRY_TEXT_MAX_LENGTH := 500
+const CONCEPT_MIN_LENGTH := 1
+const CONCEPT_MAX_LENGTH := 1500
 
 # Movement: the die that moves the marker forward and the one that moves it back.
 const FORWARD_DIE_SIDES := 10

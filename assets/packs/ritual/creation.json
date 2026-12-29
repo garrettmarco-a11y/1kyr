@@ -1,0 +1,41 @@
+{
+  "steps": [
+    {"kind": "name"},
+    {
+      "kind": "concept",
+      "text": "Come up with a general idea of who your character is, when and where they live, and how they interact with the arcane mysteries of the world. A short sentence or three for each of these should be sufficient to create your Background.\n\nDon't forget to focus on the person and their life, not just the magic. Is there a distinct threshold crossed from the Mundane to the Magical? Did they want or expect their exaltation, or is it a curse?\n\nChoose a locale and point in time you're familiar with or are willing to research sufficiently."
+    },
+    {
+      "kind": "characters",
+      "text": "These characters should be your Wizard's most important connections in their life. While these characters will be integral to your character at the onset, they will inevitably stand in your way of magical knowledge, so expect them to die or fall to the sands of time.",
+      "ask": [
+        {"count": 2, "type": "mundane"},
+        {"count": 1, "type": "magical", "is_heir": true}
+      ]
+    },
+    {
+      "kind": "skills",
+      "text": "These can represent mundane abilities or magical spells and abilities.",
+      "ask": [{"count": 3}]
+    },
+    {
+      "kind": "resources",
+      "text": "These can represent mundane riches and magical treasures.",
+      "ask": [{"count": 3}]
+    },
+    {
+      "kind": "tradition",
+      "text": "This represents the flavor of your wizard's magical heritage and the power that might be passed on to their heir.",
+      "linked_text": "Along with the tradition, create a Magical Character, Resource, or Skill.",
+      "linked_kinds": ["character", "skill", "resource"]
+    },
+    {
+      "kind": "entries",
+      "text": "Use strong verbs and concrete details; a semicolon is useful for more complicated responses -- and em dashes give you additional room for the truly epic answers.",
+      "ask": [
+        {"count": 1, "entry_kind": "encounter"},
+        {"count": 3}
+      ]
+    }
+  ]
+}

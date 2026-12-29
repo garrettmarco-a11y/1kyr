@@ -1,45 +1,61 @@
-# Godot factory template
+# Thousand Year Ritual
 
-A starting point for a Godot 4.8 game that is built by a "development factory":
-AI workers take orders from a queue, other AI workers try to prove each result
-wrong, and plain code decides what gets merged. You write the design and open
-each stage; the factory plans, builds, reviews and merges the orders.
+A solo journaling game about a wizard trying to keep hold of a human life while
+magic asks for more of it.
 
-The game here is Thousand Year Ritual, a solo journaling game. It opens on one
-play screen (`scenes/main.tscn`): roll, carry out the prompt's steps, write, and
-start over when the game ends.
+You roll dice, land on a prompt, answer its question in a sentence, and pay what
+it costs. Magical work goes into Projects, and mundane life goes into
+Relationships. The two share the same few slots, so sooner or later you give one
+up for the other. You write every word of the story yourself.
 
-## Starting a new game
+It is a mod of [*Thousand Year Old Vampire*](https://timhutchings.itch.io/tyov)
+by Tim Hutchings, and it owes that game its engine: prompts, dice movement,
+short entries, and too little room to keep everything. This is an unofficial fan
+project, not affiliated with or endorsed by him, and it contains none of that
+game's prompt text.
 
-1. **Create the repository.** On this template's GitHub page choose
-   "Use this template" > "Create a new repository", and tick
-   "Include all branches" so the new repository gets `factory/main` as well as
-   `main`.
-2. **Import the branch rules.** In the new repository: Settings > Rules >
-   Rulesets > New ruleset > Import a ruleset, once for each file in
-   `.github/rulesets/`.
-3. **Let the factory's GitHub App in.** Open the app's settings > Install App >
-   the gear beside your account, and add the new repository under
-   "Only select repositories". The app, its ID and its key file are the same for
-   every game, so the `FACTORY_APP_ID` and `FACTORY_APP_KEY` environment
-   variables on the factory PC do not change.
-4. **Clone it on the factory PC** and check the sign-in from inside the clone:
-   ```
-   git clone https://github.com/<you>/<game>.git
-   cd <game>
-   python factory/app_token.py
-   ```
-   The factory works on the repository the clone came from; there is nothing to
-   edit in `factory/config.json` unless the app has a different name (`git_user`
-   and `git_email`).
-5. **Describe the game.** Write `hub/gdd.md`, `hub/roadmap.md` and
-   `hub/decisions.md`, delete the `TEMPLATE-NOT-FILLED-IN` line at the top of
-   each, set the game's name in `project.godot`, and get the change into
-   `factory/main` by pull request. The launcher refuses to plan until this is
-   done, so an empty template never costs anything.
-6. **Run it:** `python factory/run.py --rounds 3 --budget 15 --hours 2`
+## What you can play now
 
-## Branches
+An early version: a ready-made wizard, the first eight prompts and a full record
+sheet. A game ends after 12 prompts, if your wizard lasts that long, and then
+shows everything you wrote. Games can't be saved yet. The
+[roadmap](hub/roadmap.md) lists what comes next, and the
+[design document](hub/gdd.md) describes the whole game.
+
+## How to run it
+
+There is no download yet, so you run it from the source with
+[Godot 4.8](https://godotengine.org/download):
+
+```
+git clone https://github.com/garrettmarco-a11y/1kyr.git
+cd 1kyr
+git checkout factory/main
+```
+
+Then open Godot, import the `project.godot` file in that folder, and press F5.
+`factory/main` has the newest version; `main` has the last one the owner approved.
+
+## License
+
+- **The code** is open source under the [MIT License](LICENSE). That covers the
+  game's code, scenes and tests, and the factory.
+- **The writing** is not: all rights are reserved in the prompts, rules, prompt
+  packs and design documents. You're welcome to read them here, but please ask
+  before you copy, adapt or publish them.
+
+[COPYRIGHT.md](COPYRIGHT.md) lists which files each one covers.
+
+## How it is built
+
+The game is built by a "development factory": AI workers take orders from a
+queue, other AI workers try to prove each result wrong, and plain code decides
+what gets merged. The owner writes the design and opens each stage; the factory
+plans, builds, reviews and merges the orders. The rest of this page is for
+working on the game that way. To start a different game with the same factory,
+use the [factory template](https://github.com/garrettmarco-a11y/godot-factory-template).
+
+### Branches
 
 - `main`: the owner's branch. Only the owner merges here, by pull request.
 - `factory/main`: where accepted orders land. Only the integrator merges here.
@@ -47,7 +63,7 @@ start over when the game ends.
 - `order/<id>`: one branch and one pull request per order. Leave these to the
   factory: an order merged by hand confuses the queue.
 
-## Checks
+### Checks
 
 The same commands run on a worker and in GitHub Actions (`.github/workflows/checks.yml`):
 
@@ -60,14 +76,15 @@ python3 -m unittest discover -s factory -p "test_*.py"
 Tests live in `tests/test_*.gd`. Each method named `test_*` returns `""` to
 pass or a message to fail.
 
-## Layout
+### Layout
 
-- `scenes/`, `scripts/`: the game.
+- `scripts/sim/`: the rules, which never need a screen. `scripts/ui/` and `scenes/`: the interface.
+- `assets/packs/`: the prompts and the ready-made wizard, as data.
 - `tests/`: Godot tests and the headless runner.
 - `hub/`: what a new AI session reads to start cold: design, roadmap, decisions, role rules, specs, ledger.
 - `factory/`: the order queue, the worker wrapper and the launcher. Its state in `factory/state/` is local and not committed.
 
-## Running the factory
+### Running the factory
 
 Everything below runs on the PC that hosts the factory. It needs Python 3 with
 the `cryptography` package, git, the `gh` CLI, Claude Code (`claude`), and
@@ -87,7 +104,11 @@ python factory/app_token.py
 The worker gives the app's token to git and `gh` only. The Claude session is
 started without it, so a session cannot push or merge.
 
-### One window
+#### One window
+
+Run it from an up-to-date `factory/main` (`git checkout factory/main`, then
+`git pull`), because the launcher reads the design documents from the branch that
+is checked out.
 
 ```
 python factory/run.py --rounds 3 --budget 15 --hours 2
@@ -122,7 +143,7 @@ usage limits, which two factories running at once share.
 Do not run a second copy for the same game, or separate worker windows with the
 same slot names, at the same time.
 
-### The queue by hand
+#### The queue by hand
 
 ```
 python factory/coordinator.py submit --type code --title "Add a pause menu" --body "..."
@@ -140,14 +161,8 @@ usage is neither: the worker waits ten minutes and tries again.
 A single worker can still be run on its own, for example to debug one role:
 `python factory/worker.py --worker builder-1 --role builder --clone ../<game>-slots/builder-1 --once`
 
-## Not built yet
+### Not built yet
 
 A GitHub Issues mirror of the queue, spending limits across orders beyond the
 launcher's budget, and a windowed player session (the player role can only run
 headless for now).
-
-## License
-
-The code is open source under the [MIT License](LICENSE). The prompts, rules,
-prompt packs and design documents are not: all rights in them are reserved.
-[COPYRIGHT.md](COPYRIGHT.md) lists which files each one covers.

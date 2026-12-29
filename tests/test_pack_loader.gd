@@ -1,6 +1,7 @@
 extends RefCounted
 ## The pack loader, on a small made-up pack ("TP") and on broken copies of it.
-## Case numbers are those of hub/specs/prompt-pack-format.md, section 11.
+## Case numbers are those of hub/specs/prompt-pack-format.md, section 11. Those of
+## hub/specs/wizard-creation.md, section 13, are written "creation_case".
 
 const P1E1 := "prompt 1 > entry 1"
 const ABSENT := "<absent>"
@@ -38,6 +39,19 @@ const TP_WIZARD := """{
   "projects": [{"id": "tuning", "name": "Tune the Bell", "entries": [{"id": "first_note", "text": "I strike it once; the dogs lie down."}]}]
 }"""
 
+## Not part of TP, because the file is optional: _tp_with_creation() adds it.
+const TP_CREATION := """{
+  "steps": [
+    {"kind": "name"},
+    {"kind": "concept", "text": "Who rings the bell?"},
+    {"kind": "characters", "ask": [{"count": 2, "type": "mundane"}, {"count": 1, "type": "magical", "is_heir": true}]},
+    {"kind": "skills", "text": "What can they do?", "ask": [{"count": 3}]},
+    {"kind": "resources", "ask": [{"count": 1, "type": "magical"}, {"count": 2}]},
+    {"kind": "tradition", "linked_kinds": ["skill", "character"]},
+    {"kind": "entries", "ask": [{"count": 1, "entry_kind": "encounter"}, {"count": 3}]}
+  ]
+}"""
+
 ## Every example of sections 5.2, 6.1, 6.2 and 6.3.
 const EXAMPLE_STEPS: Array[String] = [
 	'{"kind": "check_skill", "type": "magical"}',
@@ -72,6 +86,7 @@ func test_case_05_test_pack_loads() -> String:
 	var expected: Dictionary = tp["pack.json"]
 	expected.merge(tp["prompts.json"])
 	expected["wizard"] = tp["wizard.json"]
+	expected["creation"] = null
 	expected["prompt_limit"] = 2
 	expected["prompts"][0]["number"] = 1
 	expected["prompts"][1]["number"] = 2
@@ -588,6 +603,224 @@ func test_case_49_too_many_containers() -> String:
 	return _fails(tp, [["wizard.json", "bad_value", "project 5"]], ["6", "5"])
 
 
+# --- The questions of wizard creation ---
+
+func test_creation_loads_with_defaults_and_ints() -> String:
+	var tp := _tp_with_creation()
+	var pack: Variant = _load(tp)["pack"]
+	if pack == null:
+		return _fails(tp)
+	return _all([[_get_in(pack, ["creation"]), {"steps": [
+		{"kind": "name", "text": ""},
+		{"kind": "concept", "text": "Who rings the bell?"},
+		{"kind": "characters", "text": "", "ask": [
+			{"count": 2, "type": "mundane"}, {"count": 1, "type": "magical", "is_heir": true}]},
+		{"kind": "skills", "text": "What can they do?", "ask": [{"count": 3}]},
+		{"kind": "resources", "text": "", "ask": [{"count": 1, "type": "magical"}, {"count": 2}]},
+		{"kind": "tradition", "text": "", "linked_text": "", "linked_kinds": ["skill", "character"]},
+		{"kind": "entries", "text": "", "ask": [{"count": 1, "entry_kind": "encounter"}, {"count": 3}]},
+	]}]])
+
+
+func test_creation_text_is_trimmed() -> String:
+	var tp := _tp_with_creation()
+	_creation_step(tp, 2)["text"] = " \n\tWho rings?\n\nAnd  why?\n "
+	_creation_step(tp, 6)["text"] = "  Write.  "
+	_creation_step(tp, 6)["linked_text"] = "\tAnd its trait. "
+	_creation_step(tp, 7)["text"] = "   "
+	var pack: Variant = _load(tp)["pack"]
+	if pack == null:
+		return _fails(tp)
+	return _all([
+		[_get_in(pack, ["creation", "steps", 0, "text"]), ""],
+		[_get_in(pack, ["creation", "steps", 1, "text"]), "Who rings?\n\nAnd  why?"],
+		[_get_in(pack, ["creation", "steps", 5, "text"]), "Write."],
+		[_get_in(pack, ["creation", "steps", 5, "linked_text"]), "And its trait."],
+		[_get_in(pack, ["creation", "steps", 6, "text"]), ""],
+	])
+
+
+## Every row of the table in 3.3, in its order. Rows 3 to 10 are case 67, and the
+## first two are the faults of cases 63 and 64.
+func test_creation_case_67_a_pack_that_cannot_work() -> String:
+	var heir := {"count": 1, "type": "magical", "is_heir": true}
+	var experiments := [{"count": 1, "entry_kind": "experiment"}, {"count": 2, "entry_kind": "experiment"}]
+	return _each_change([
+		# Row 1: more starting entries than slots.
+		[_set_ask.bind(7, [{"count": 5}, {"count": 1}, {"count": 1}]), "bad_value", "step 7 > ask 2 > count", ["6", "5"]],
+		[_set_ask.bind(7, [{"count": 6}]), "bad_value", "step 7 > ask 1 > count", ["6", "5"]],
+		# Row 2: no Relationship possible.
+		[_set_ask.bind(7, experiments), "bad_value", "step 7 > ask", ["experiment", "encounter"]],
+		# Row 3: a needed step is missing.
+		[_remove_step.bind(1), "bad_value", "steps", ["name"]],
+		[_remove_step.bind(2), "bad_value", "steps", ["concept"]],
+		[_remove_step.bind(7), "bad_value", "steps", ["entries"]],
+		# Row 4: a kind for the second time.
+		[_repeat_step.bind(4, 5), "bad_value", "step 5 > kind", ["skills", "step 4"]],
+		[_repeat_step.bind(3, 7), "bad_value", "step 7 > kind", ["characters", "step 3"]],
+		[_repeat_step.bind(7, 8), "bad_value", "step 8 > kind", ["entries", "step 7"]],
+		# Row 5: entries is not the last step.
+		[_move_step.bind(7, 3), "bad_value", "step 3 > kind", ["entries", "last"]],
+		# Row 6: an unknown kind. It could be the missing one, so that is not said.
+		[_set_field.bind(4, "kind", "skill"), "unknown_step_kind", "step 4 > kind", ["\"skill\"", "skills"]],
+		[_set_field.bind(2, "kind", "Concept"), "unknown_step_kind", "step 2 > kind", ["Concept"]],
+		[_set_field.bind(1, "kind", ""), "unknown_step_kind", "step 1 > kind"],
+		# Row 7: an Heir who is not Magical, not one, or not the only one.
+		[_set_ask.bind(3, [{"count": 1, "type": "mundane", "is_heir": true}]), "bad_value", "step 3 > ask 1 > is_heir", ["magical"]],
+		[_set_ask.bind(3, [{"count": 1, "is_heir": true}]), "bad_value", "step 3 > ask 1 > is_heir", ["magical"]],
+		[_set_ask.bind(3, [{"count": 2, "type": "magical", "is_heir": true}]), "bad_value", "step 3 > ask 1 > is_heir", ["count of 1"]],
+		[_set_ask.bind(3, [heir, {"count": 1}, heir]), "bad_value", "step 3 > ask 3 > is_heir", ["one"]],
+		# Row 8: is_heir is false.
+		[_set_ask.bind(3, [{"count": 1, "type": "magical", "is_heir": false}]), "bad_value", "step 3 > ask 1 > is_heir", ["false", "true"]],
+		[_set_ask.bind(3, [{"count": 2, "is_heir": false}]), "bad_value", "step 3 > ask 1 > is_heir", ["false"]],
+		# Row 9: empty lists.
+		[_set_steps.bind([]), "empty_list", "steps"],
+		[_set_ask.bind(4, []), "empty_list", "step 4 > ask"],
+		[_set_ask.bind(7, []), "empty_list", "step 7 > ask"],
+		[_set_field.bind(6, "linked_kinds", []), "empty_list", "step 6 > linked_kinds"],
+		# Row 10: linked_kinds.
+		[_set_field.bind(6, "linked_kinds", ["skill", "tradition"]), "bad_value", "step 6 > linked_kinds", ["tradition", "character"]],
+		[_set_field.bind(6, "linked_kinds", ["skill", "skill"]), "bad_value", "step 6 > linked_kinds", ["skill", "twice"]],
+	])
+
+
+func test_creation_case_67_every_needed_step_missing() -> String:
+	var tp := _tp_with_creation()
+	_set_steps(tp, [{"kind": "skills", "ask": [{"count": 1}]}])
+	var result := _load(tp)
+	var problem := _compare(result, [
+		["creation.json", "bad_value", "steps"],
+		["creation.json", "bad_value", "steps"],
+		["creation.json", "bad_value", "steps"],
+	])
+	if problem != "":
+		return problem
+	for i in 3:
+		var kind: String = ["name", "concept", "entries"][i]
+		if not result["errors"][i]["message"].contains("\"%s\"" % kind):
+			return "error %d does not name %s: %s" % [i + 1, kind, result["errors"][i]]
+	return ""
+
+
+func test_creation_fields_missing_or_unknown() -> String:
+	return _each_change([
+		[_set_top.bind("title", "Bells"), "unknown_field", "title", ["steps"]],
+		[_set_field.bind(1, "count", 1), "unknown_field", "step 1 > count", ["kind, text"]],
+		[_set_field.bind(2, "ask", [{"count": 1}]), "unknown_field", "step 2 > ask"],
+		[_set_field.bind(4, "linked_text", ""), "unknown_field", "step 4 > linked_text"],
+		[_set_field.bind(4, "linked_kinds", ["skill"]), "unknown_field", "step 4 > linked_kinds"],
+		[_set_field.bind(6, "ask", []), "unknown_field", "step 6 > ask"],
+		[_set_ask.bind(3, [{"count": 1, "disposition": "friendly"}]), "unknown_field", "step 3 > ask 1 > disposition", ["count, type, is_heir"]],
+		# Fields of the groups of another step. Their values are not looked at.
+		[_set_ask.bind(4, [{"count": 1, "entry_kind": "spell"}]), "unknown_field", "step 4 > ask 1 > entry_kind", ["count, type"]],
+		[_set_ask.bind(3, [{"count": 1, "entry_kind": "encounter"}]), "unknown_field", "step 3 > ask 1 > entry_kind"],
+		[_set_ask.bind(5, [{"count": 2, "is_heir": true}]), "unknown_field", "step 5 > ask 1 > is_heir"],
+		[_set_ask.bind(7, [{"count": 1, "type": "magical"}]), "unknown_field", "step 7 > ask 1 > type", ["count, entry_kind"]],
+		[_erase_top.bind("steps"), "missing_field", "steps"],
+		[_erase_field.bind(1, "kind"), "missing_field", "step 1 > kind"],
+		[_erase_field.bind(3, "ask"), "missing_field", "step 3 > ask"],
+		[_erase_field.bind(7, "ask"), "missing_field", "step 7 > ask"],
+		[_erase_field.bind(6, "linked_kinds"), "missing_field", "step 6 > linked_kinds"],
+		[_set_ask.bind(4, [{"type": "magical"}]), "missing_field", "step 4 > ask 1 > count"],
+		[_set_ask.bind(3, [{"type": "magical", "is_heir": true}]), "missing_field", "step 3 > ask 1 > count"],
+	])
+
+
+func test_creation_values_and_types() -> String:
+	return _each_change([
+		[_set_ask.bind(4, [{"count": 0}]), "bad_value", "step 4 > ask 1 > count", ["0 ", "1000"]],
+		[_set_ask.bind(4, [{"count": 1.5}]), "bad_value", "step 4 > ask 1 > count", ["1.5"]],
+		[_set_ask.bind(4, [{"count": 1001}]), "bad_value", "step 4 > ask 1 > count", ["1001"]],
+		[_set_ask.bind(4, [{"count": "3"}]), "bad_type", "step 4 > ask 1 > count", ["whole number"]],
+		[_set_ask.bind(4, [{"count": 1}, {"count": 1, "type": "magic"}]), "bad_value", "step 4 > ask 2 > type", ["magic"]],
+		[_set_ask.bind(7, [{"count": 1, "entry_kind": "project"}]), "bad_value", "step 7 > ask 1 > entry_kind", ["project"]],
+		[_set_steps.bind({}), "bad_type", "steps"],
+		[_set_field.bind(1, "kind", 1), "bad_type", "step 1 > kind"],
+		[_set_field.bind(1, "text", null), "bad_type", "step 1 > text"],
+		[_set_field.bind(6, "linked_text", 1), "bad_type", "step 6 > linked_text"],
+		[_set_field.bind(6, "linked_kinds", "skill"), "bad_type", "step 6 > linked_kinds"],
+		[_set_ask.bind(7, {"count": 1}), "bad_type", "step 7 > ask"],
+		[_set_ask.bind(7, [4]), "bad_type", "step 7 > ask 1"],
+		[_set_ask.bind(3, [{"count": 1, "type": "magical", "is_heir": "yes"}]), "bad_type", "step 3 > ask 1 > is_heir"],
+		# The Heir is not blamed for a count or type that is wrong by itself.
+		[_set_ask.bind(3, [{"count": 0, "type": "magical", "is_heir": true}]), "bad_value", "step 3 > ask 1 > count"],
+		[_set_ask.bind(3, [{"count": 1, "type": "magic", "is_heir": true}]), "bad_value", "step 3 > ask 1 > type"],
+		# The entries are not judged together while one group is wrong.
+		[_set_ask.bind(7, [{"count": 9}, {"count": 0}]), "bad_value", "step 7 > ask 2 > count"],
+		[_set_ask.bind(7, [{"count": 1, "entry_kind": "experiment"}, {"count": 1, "entry_kind": "experiment", "type": "magical"}]), "unknown_field", "step 7 > ask 2 > type"],
+	])
+
+
+func test_creation_step_that_is_not_an_object() -> String:
+	var tp := _tp_with_creation()
+	# Without a name step too, which waits until every kind is known.
+	_set_steps(tp, ["name", {"kind": "concept"}, {"kind": "entries", "ask": [{"count": 1}]}])
+	return _fails(tp, [["creation.json", "bad_type", "step 1"]])
+
+
+func test_creation_order_of_errors() -> String:
+	var tp := _tp_with_creation()
+	_set_steps(tp, [
+		{"kind": "entries", "ask": [{"count": 6, "entry_kind": "experiment"}], "text": 1},
+		{"zeta": 1, "linked_text": 2, "text": 3, "kind": "tradition"},
+		{"kind": "name"},
+	])
+	_set_top(tp, "note", "")
+	return _fails(tp, [
+		["creation.json", "unknown_field", "note"],
+		["creation.json", "bad_value", "step 1 > ask 1 > count"],
+		["creation.json", "bad_value", "step 1 > ask"],
+		["creation.json", "bad_type", "step 1 > text"],
+		["creation.json", "missing_field", "step 2 > linked_kinds"],
+		["creation.json", "unknown_field", "step 2 > zeta"],
+		["creation.json", "bad_type", "step 2 > text"],
+		["creation.json", "bad_type", "step 2 > linked_text"],
+		["creation.json", "bad_value", "steps"],
+		["creation.json", "bad_value", "step 1 > kind"],
+	])
+
+
+func test_creation_file_that_is_no_json_object() -> String:
+	var tp := _tp()
+	tp["creation.json"] = "{\n\"steps\": [\n}"
+	var problem := _fails(tp, [["creation.json", "bad_json", "line 3"]])
+	if problem == "":
+		tp["creation.json"] = ""
+		problem = _fails(tp, [["creation.json", "bad_json", "line 1"]])
+	if problem == "":
+		tp["creation.json"] = "[]"
+		problem = _fails(tp, [["creation.json", "bad_type", ""]])
+	return problem
+
+
+## A folder in place of the file is there and cannot be read, on every system.
+func test_creation_file_that_cannot_be_read() -> String:
+	var folder := _write(_tp())
+	var in_the_way := folder.path_join("creation.json")
+	DirAccess.make_dir_absolute(in_the_way)
+	var result := _load_folder(folder)
+	DirAccess.remove_absolute(in_the_way)
+	_remove(folder)
+	return _compare(result, [["creation.json", "missing_file", ""]], ["/creation.json"])
+
+
+func test_mistakes_in_the_prompts_and_in_creation() -> String:
+	var tp := _tp_with_creation()
+	_set_ask(tp, 4, [{"count": 0}])
+	_step(tp, 0)["kind"] = "chek_skill"
+	var expected := [
+		["prompts.json", "unknown_step_kind", P1E1 + " > step 1 > kind"],
+		["creation.json", "bad_value", "step 4 > ask 1 > count"],
+	]
+	var problem := _fails(tp, expected)
+	if problem != "":
+		return problem
+	# And after the wizard.
+	tp["wizard.json"]["skills"][0]["id"] = "ada"
+	expected.insert(1, ["wizard.json", "duplicate_id", "skill 1 > id"])
+	return _fails(tp, expected)
+
+
 # --- Several mistakes, and how they read ---
 
 func test_case_50_one_mistake_in_each_file() -> String:
@@ -643,6 +876,7 @@ func test_balance_holds_every_constant() -> String:
 		"MAX_ARCHIVE_ENTRIES": 4, "COMPLETION_UNCHECKS": 1,
 		"CONTAINER_NAME_MIN_LENGTH": 1, "CONTAINER_NAME_MAX_LENGTH": 80,
 		"ENTRY_TEXT_MIN_LENGTH": 1, "ENTRY_TEXT_MAX_LENGTH": 500,
+		"CONCEPT_MIN_LENGTH": 1, "CONCEPT_MAX_LENGTH": 1500,
 		"FORWARD_DIE_SIDES": 10, "BACK_DIE_SIDES": 6,
 		"PACK_NUMBER_MAX": 1000,
 	}
@@ -673,6 +907,67 @@ func _with_first_step(step: Dictionary) -> Dictionary:
 	var tp := _tp()
 	_entry(tp["prompts.json"]["prompts"])["steps"][0] = step
 	return tp
+
+
+func _tp_with_creation() -> Dictionary:
+	var tp := _tp()
+	tp["creation.json"] = JSON.parse_string(TP_CREATION)
+	return tp
+
+
+# Changes to creation.json. Steps are counted from 1, as in the places of errors.
+
+func _creation_step(tp: Dictionary, number: int) -> Dictionary:
+	return tp["creation.json"]["steps"][number - 1]
+
+
+func _set_top(tp: Dictionary, field: String, value: Variant) -> void:
+	tp["creation.json"][field] = value
+
+
+func _erase_top(tp: Dictionary, field: String) -> void:
+	tp["creation.json"].erase(field)
+
+
+func _set_steps(tp: Dictionary, steps: Variant) -> void:
+	_set_top(tp, "steps", steps)
+
+
+func _set_field(tp: Dictionary, number: int, field: String, value: Variant) -> void:
+	_creation_step(tp, number)[field] = value
+
+
+func _erase_field(tp: Dictionary, number: int, field: String) -> void:
+	_creation_step(tp, number).erase(field)
+
+
+func _set_ask(tp: Dictionary, number: int, ask: Variant) -> void:
+	_set_field(tp, number, "ask", ask)
+
+
+func _remove_step(tp: Dictionary, number: int) -> void:
+	tp["creation.json"]["steps"].remove_at(number - 1)
+
+
+func _repeat_step(tp: Dictionary, number: int, new_number: int) -> void:
+	tp["creation.json"]["steps"].insert(new_number - 1, _creation_step(tp, number).duplicate(true))
+
+
+func _move_step(tp: Dictionary, number: int, new_number: int) -> void:
+	tp["creation.json"]["steps"].insert(new_number - 1, tp["creation.json"]["steps"].pop_at(number - 1))
+
+
+## Each row is [change to TP with creation, code, place, what the message names].
+## The change must give exactly that one error.
+func _each_change(rows: Array) -> String:
+	for i in rows.size():
+		var row: Array = rows[i]
+		var tp := _tp_with_creation()
+		row[0].call(tp)
+		var problem := _fails(tp, [["creation.json", row[1], row[2]]], row[3] if row.size() > 3 else [])
+		if problem != "":
+			return "row %d: %s" % [i + 1, problem]
+	return ""
 
 
 ## The process id keeps test runs that share user:// apart.

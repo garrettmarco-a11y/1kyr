@@ -74,8 +74,10 @@ func _make(start: String) -> RefCounted:
 
 
 ## Status and offer as one line. Says so if asking changed anything.
+## Every "before" in this file is copied again here, so that it stays a true
+## snapshot even if all_traits() were to hand out the real traits.
 func _ask(t: RefCounted, step: Dictionary) -> String:
-	var before: Array = t.all_traits()
+	var before: Array = t.all_traits().duplicate(true)
 	var parts := PackedStringArray()
 	var status: String = t.status(step)
 	for option: Dictionary in t.offer(step):
@@ -103,7 +105,7 @@ func _with(traits: Array, changes: Dictionary) -> Array:
 ## Asks, answers, and compares the whole record afterwards.
 func _step(t: RefCounted, step: Dictionary, ask: String, answer: Dictionary,
 		result: Dictionary, changes: Dictionary = {}) -> String:
-	var before: Array = t.all_traits()
+	var before: Array = t.all_traits().duplicate(true)
 	var step_before := step.duplicate(true)
 	var problems := _eq("offer", _ask(t, step), ask)
 	problems += _eq("result", t.carry_out(step, answer), result)
@@ -655,7 +657,7 @@ func test_case_56_dead_of_age() -> String:
 
 func test_case_57_dead_stay_dead() -> String:
 	var t = _make("A neutral mundane dead")
-	var before: Array = t.all_traits()
+	var before: Array = t.all_traits().duplicate(true)
 	return (_eq("age", t.declare_dead_of_age("A"), _error("not_legal"))
 			+ _eq("traits", t.all_traits(), before)
 			+ _eq("needs new", t.needs_new_trait(KILL), true)
@@ -672,7 +674,7 @@ func test_case_58_having_nothing_is_not_death() -> String:
 
 func test_case_59_nothing_changes_after_death() -> String:
 	var t = _make("SM checked, T checked, A neutral mundane, C friendly magical heir")
-	var before: Array = t.all_traits()
+	var before: Array = t.all_traits().duplicate(true)
 	var problems := _eq("death", t.carry_out(CHECK), _death("check_skill"))
 	var over := _error("game_over")
 	var steps := [CHECK, LOSE_R, LOSE_R_STATIONARY, LOSE_S, LOSE_T, UNCHECK_S, GAIN_S_MAGICAL,
@@ -735,9 +737,10 @@ func test_starting_traits_are_copied() -> String:
 
 
 func test_lists_handed_out_are_copies() -> String:
-	var t = _make("SM, A neutral mundane")
-	var before: Array = t.all_traits()
-	t.all_traits()[0]["checked"] = true
+	var t = _make("SM, RM, T, A neutral mundane")
+	var before: Array = t.all_traits().duplicate(true)
+	for item: Dictionary in t.all_traits():
+		item["name"] = "Changed"
 	t.all_traits().clear()
 	t.get_trait("SM")["lost"] = true
 	t.offer(CHECK).clear()

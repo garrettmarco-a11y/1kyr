@@ -38,6 +38,29 @@ const REASONS: Array[String] = [
 	"unpaid_cost", "last_relationship_lost", "prompt_limit", "no_entries_left",
 ]
 
+var _script_errors := ScriptErrors.new()
+
+
+## Godot ends a function at a script error and the runner takes the "" it then gets
+## for a pass. So each file of game tests makes one of these, and its last test
+## returns finish().
+class ScriptErrors extends Logger:
+	var _found: Array[String] = []
+
+	func _init() -> void:
+		OS.add_logger(self)
+
+	func _log_error(_function: String, file: String, line: int, code: String,
+			rationale: String, _editor_notify: bool, error_type: int,
+			_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_SCRIPT:
+			_found.append("%s:%d: %s" % [file, line, rationale if rationale != "" else code])
+
+	func finish() -> String:
+		OS.remove_logger(self)
+		return "" if _found.is_empty() else "tests stopped at script errors:\n    " \
+				+ "\n    ".join(_found)
+
 
 ## One game under test. It collects what went wrong; finish() ends every test.
 class Play:
@@ -83,13 +106,16 @@ class Play:
 
 	# Playing.
 
+	## A copy of its own, so that it still shows a change made through something that
+	## should have been a copy.
 	func everything() -> Dictionary:
-		return {
+		var all := {
 			"record": g.record(), "history": g.history(), "marker": g.marker(),
 			"used": g._movement.used_counts(), "count": g.count(), "state": g.state(),
 			"request": g.request(), "summary": g.summary(), "die_of_age": g.can_die_of_age(),
 			"generator": rng.state,
 		}
+		return all.duplicate(true)
 
 	func roll(forward_die: int = 1, back_die: int = 1) -> Dictionary:
 		return _accept("roll %d, %d" % [forward_die, back_die], g.roll_known(forward_die, back_die))
@@ -106,11 +132,12 @@ class Play:
 
 	func _accept(what: String, result: Dictionary) -> Dictionary:
 		eq("error of " + what, result.get("error"), "")
-		last = result
+		# After an error the test goes on, to end at its finish().
+		last = result if result.get("error") == "" else {"events": [], "roll": {}}
 		# Case 40: a request is open exactly while the state is "answering".
 		eq("a request is open after " + what, not g.request().is_empty(), g.state() == "answering")
 		eq("a summary exists after " + what, not g.summary().is_empty(), g.state() == "game_over")
-		return result
+		return last
 
 	## Runs an action that must fail and must change nothing.
 	func refused(what: String, action: Callable, error: String) -> void:
@@ -137,6 +164,18 @@ class Play:
 		eq("options of " + kind, option_ids(asked), options)
 		for field: String in fields:
 			eq("%s of %s" % [field, kind], asked.get(field), fields[field])
+
+	## The options of the open request in full.
+	func options() -> Array:
+		return g.request().get("options", [])
+
+	## These fields of the summary, or of the cause in it; null for any not there.
+	func summed_up(fields: Array) -> Array:
+		return fields.map(func(field: String) -> Variant: return g.summary().get(field))
+
+	func cause(fields: Array) -> Array:
+		return fields.map(func(field: String) -> Variant:
+			return g.summary().get("cause", {}).get(field))
 
 	func ended(reason: String) -> void:
 		eq("state", g.state(), "game_over")
@@ -298,7 +337,7 @@ func test_case_17_no_entries_left() -> String:
 	p.ended("no_entries_left")
 	p.eq("marker", p.g.marker(), 3)
 	p.eq("events", result["events"], [])
-	p.eq("roll says so", result["roll"]["no_entries_left"], true)
+	p.eq("roll says so", result["roll"].get("no_entries_left"), true)
 	p.eq("summary", p.g.summary(), {
 		"reason": "no_entries_left", "cause": {}, "prompt": 0, "entry": 0, "count": 22,
 		"history": [], "record": p.g.record(),
@@ -342,14 +381,15 @@ func test_case_25_and_69_a_whole_game_from_a_seed() -> String:
 	for i: int in expected.size():
 		p.ready(i)
 		var rolled: Dictionary = p.roll_dice()["roll"]
-		p.eq("turn %d" % (i + 1), [rolled["forward_die"], rolled["back_die"], rolled["from"],
-				rolled["prompt"], rolled["entry"], rolled["passed"]], expected[i])
+		p.eq("turn %d" % (i + 1), [rolled.get("forward_die"), rolled.get("back_die"), rolled.get("from"),
+				rolled.get("prompt"), rolled.get("entry"), rolled.get("passed")], expected[i])
 		p.play_on()
 	p.ended("prompt_limit")
+	if p.finish() != "":
+		return p.finish()
 	# Case 69: the summary.
 	var summary: Dictionary = p.g.summary()
-	p.eq("count", summary["count"], 12)
-	p.eq("prompt and entry", [summary["prompt"], summary["entry"], summary["cause"]], [0, 0, {}])
+	p.eq("fields", p.summed_up(["count", "prompt", "entry", "cause"]), [12, 0, 0, {}])
 	p.eq("history", summary["history"].map(func(line: Dictionary) -> Array:
 			return [line["turn"], line["prompt"], line["entry"], line["kind"]]),
 			range(12).map(func(i: int) -> Array:
@@ -357,8 +397,8 @@ func test_case_25_and_69_a_whole_game_from_a_seed() -> String:
 	var written: Array = summary["history"].map(func(line: Dictionary) -> String: return line["id"])
 	var entries: Array = summary["record"]["entries"]
 	p.eq("entries on the record", entries.size(), 16)
-	for i: int in 4:
-		p.eq("a starting entry is in the history", written.has(entries[i]["id"]), false)
+	for entry: Dictionary in entries.slice(0, 4):
+		p.eq("a starting entry is in the history", written.has(entry["id"]), false)
 	return p.finish()
 
 
@@ -369,7 +409,7 @@ func test_case_26_and_27_the_last_prompt_is_answered_in_full() -> String:
 	var p := _play([], [])
 	p.at(4, {4: 1}, 11)
 	var rolled: Dictionary = p.roll(3, 2)["roll"]
-	p.eq("shown", [rolled["prompt"], rolled["entry"]], [5, 1])
+	p.eq("shown", [rolled.get("prompt"), rolled.get("entry")], [5, 1])
 	p.eq("count", p.g.count(), 11)
 	p.eq("state", p.g.state(), "answering")
 	p.play_on()
@@ -404,7 +444,7 @@ func test_case_30_a_passed_prompt_is_not_counted() -> String:
 	var p := _play([], [])
 	p.at(1, {1: 1, 2: 1})
 	var rolled: Dictionary = p.roll(2, 1)["roll"]
-	p.eq("prompt and passed", [rolled["prompt"], rolled["passed"]], [3, [2]])
+	p.eq("prompt and passed", [rolled.get("prompt"), rolled.get("passed")], [3, [2]])
 	p.play_on()
 	p.ready(1)
 	return p.finish()
@@ -612,7 +652,7 @@ func test_case_41_a_step_is_judged_when_it_is_reached() -> String:
 	p.asks("pay_cost", ["sm"], {"step": 1})
 	p.say("sm")
 	p.asks("pay_cost", ["rm"], {"step": 2})
-	p.eq("option", p.g.request()["options"], [{"id": "rm", "action": "lose", "substitute": true}])
+	p.eq("option", p.options(), [{"id": "rm", "action": "lose", "substitute": true}])
 	return p.finish()
 
 
@@ -640,11 +680,11 @@ func test_case_43_death_at_the_second_pick() -> String:
 	p.say("sm")
 	p.ended("unpaid_cost")
 	p.has("sm", "checked", true)
-	p.eq("cause", p.g.summary()["cause"], {
+	p.eq("cause", p.g.summary().get("cause"), {
 		"reason": "unpaid_cost", "step_kind": "choice", "filters": {},
 		"costs": [CHECK, LOSE_RESOURCE],
 	})
-	p.eq("where", [p.g.summary()["prompt"], p.g.summary()["entry"]], [1, 1])
+	p.eq("where", p.summed_up(["prompt", "entry"]), [1, 1])
 	p.eq("steps", p.steps(), [[1, "check_skill", "done"]])
 	return p.finish()
 
@@ -788,14 +828,14 @@ func test_steps_inside_steps() -> String:
 	p.say({"name": "Smoke"})
 	p.asks("accept_optional", ["yes", "no"], {"step": 2, "step_kinds": ["choice", "lose_resource"]})
 	p.say("yes")
-	p.eq("options", p.g.request()["options"], [
+	p.eq("options", p.options(), [
 		{"number": 1, "step_kinds": ["check_skill", "lose_tradition"]},
 		{"number": 2, "step_kinds": ["gain_skill"]},
 	])
 	p.say(1)
 	p.say("sm")
 	p.asks("choose_trait", ["tradition_1"])
-	p.eq("option", p.g.request()["options"], [{"id": "tradition_1", "action": "lose"}])
+	p.eq("option", p.options(), [{"id": "tradition_1", "action": "lose"}])
 	p.eq("events", p.say("tradition_1")["events"], [
 		_trait_event("tradition_1", "lose"), _step_event(2, LOSE_TRADITION, "done", true, true),
 		_step_event(2, choice, "done", true, true),
@@ -822,7 +862,7 @@ func test_death_in_a_choice_judged_through_other_steps() -> String:
 	var q := _play([deadly], [])
 	q.roll()
 	q.ended("unpaid_cost")
-	q.eq("costs", q.g.summary()["cause"]["costs"], [magical, LOSE_SKILL])
+	q.eq("costs", q.cause(["costs"]), [[magical, LOSE_SKILL]])
 	return p.finish() + q.finish()
 
 
@@ -890,7 +930,7 @@ func test_case_54_55_and_56_a_magical_character_was_killed() -> String:
 	var steps := [KILL, _if("magical_character_killed", [GAIN_RESOURCE])]
 	var p := _play(steps, [], {"ra": 1}, [MARCUS, WREN])
 	p.roll()
-	p.eq("options", p.g.request()["options"],
+	p.eq("options", p.options(),
 			[{"id": "marcus", "action": "kill"}, {"id": "wren", "action": "kill"}])
 	p.say("wren")
 	p.asks("create_trait", [], {"step": 2})
@@ -996,7 +1036,7 @@ func test_case_62_and_63_it_depends_on_what_happened() -> String:
 	p.checked(["sm"])
 	p.roll()
 	p.say(2)
-	p.eq("option", p.g.request()["options"], [{"id": "sm", "action": "uncheck"}])
+	p.eq("option", p.options(), [{"id": "sm", "action": "uncheck"}])
 	p.say("sm")
 	p.has("sm", "checked", false)
 	p.asks("choose_entry_kind", ["experiment", "encounter"], {"step_kind": "closing_entry"})
@@ -1084,45 +1124,57 @@ func test_case_68_the_last_relationship() -> String:
 			{"ra": 3, "pa": 1, "pb": 1, "pc": 1, "pd": 1})
 	p.roll()
 	p.say("One.")
-	p.eq("first option", p.g.request()["options"][0], {"id": "ra", "ends_game": true})
+	p.eq("first option", p.options().slice(0, 1), [{"id": "ra", "ends_game": true}])
 	p.say("ra")
 	p.eq("events", p.say("none")["events"], [
 		_container_event("ra", "given_up"), _entry_event("ra1", "lost"),
 		_entry_event("ra2", "lost"), _entry_event("ra3", "lost"),
 	])
 	p.ended("last_relationship_lost")
-	var summary: Dictionary = p.g.summary()
-	p.eq("summary", [summary["cause"], summary["prompt"], summary["entry"], summary["count"]],
-			[{}, 1, 1, 0])
-	p.eq("history", summary["history"].map(func(line: Dictionary) -> String: return line["id"]),
-			["encounter_1"])
+	p.eq("summary", p.summed_up(["cause", "prompt", "entry", "count"]), [{}, 1, 1, 0])
+	p.eq("history", p.g.summary().get("history", []).map(
+			func(line: Dictionary) -> String: return line["id"]), ["encounter_1"])
 	p.has("encounter_1", "state", "pending")
 	return p.finish()
 
 
-func test_case_70_what_is_handed_out_is_a_copy() -> String:
-	var p := _case_67()
-	var before := p.everything()
-	var summary: Dictionary = p.g.summary()
-	summary["history"][0]["text"] = "Changed"
-	summary["record"]["traits"].clear()
-	summary["cause"]["filters"]["type"] = "magical"
-	p.g.history()[0]["text"] = "Changed"
-	p.g.record()["entries"][0]["text"] = "Changed"
-	p.eq("everything", p.everything(), before)
+## Empties everything inside value, then value itself.
+func _spoil(value: Variant) -> void:
+	if value is Dictionary or value is Array:
+		for inside: Variant in value.values() if value is Dictionary else value:
+			_spoil(inside)
+		value.clear()
 
-	var optional := _optional([CHECK])
-	var q := _play([optional, LOSE_TRADITION], ["sm"], {"ra": 1}, [DANA])
-	q.g.can_die_of_age().clear()
-	q.eq("die of age", q.g.can_die_of_age(), ["dana"])
-	q.roll()
-	before = q.everything()
-	q.g.request()["options"].clear()
-	q.eq("everything", q.everything(), before)
-	var event: Dictionary = q.say("no")["events"][0]
-	event["written"]["steps"].clear()
-	q.eq("the pack's step", q.g._prompts[0]["entries"][0]["steps"][0], optional)
-	return p.finish() + q.finish()
+
+func _spoil_all_that_is_handed_out(p: Play) -> void:
+	var before := p.everything()
+	var pack_before: Array = p.g._prompts.duplicate(true)
+	for reading: Callable in [p.g.record, p.g.history, p.g.request, p.g.summary,
+			p.g.can_die_of_age]:
+		_spoil(reading.call())
+		p.eq("everything after spoiling %s()" % reading.get_method(), p.everything(), before)
+	_spoil(p.last)
+	p.eq("everything after spoiling a result", p.everything(), before)
+	p.eq("the pack after spoiling a result", p.g._prompts, pack_before)
+
+
+func test_case_70_what_is_handed_out_is_a_copy() -> String:
+	# Every kind of value is handed out on the way, and spoiled each time.
+	var steps := [
+		_optional([CHECK]), WRITE, LOSE_ANY_CONTAINER, _choice(2, [CHECK, LOSE_RESOURCE]),
+	]
+	var p := _play(steps, ["sm"], {"ra": 1, "rb": 1}, [DANA])
+	_spoil_all_that_is_handed_out(p)
+	p.roll()
+	_spoil_all_that_is_handed_out(p)
+	for value: Variant in ["no", "encounter", "One.", "ra", "rb", "rb1", 1, "sm"]:
+		p.say(value)
+		_spoil_all_that_is_handed_out(p)
+	p.ended("unpaid_cost")
+	p.eq("costs", p.cause(["costs"]), [[CHECK, LOSE_RESOURCE]])
+	p.eq("history lines", p.g.history().size(), 1)
+	p.eq("archive", p.g.record()["archive"], ["rb1"])
+	return p.finish()
 
 
 func test_case_71_a_sentence_stays_in_the_history() -> String:
@@ -1136,7 +1188,7 @@ func test_case_71_a_sentence_stays_in_the_history() -> String:
 	p.say_all(["Two.", "ra"])
 	p.ended("prompt_limit")
 	p.has("experiment_1", "state", "lost")
-	p.eq("history", p.g.summary()["history"].map(func(line: Dictionary) -> Array:
+	p.eq("history", p.g.summary().get("history", []).map(func(line: Dictionary) -> Array:
 			return [line["turn"], line["entry"], line["id"], line["text"]]),
 			[[1, 1, "experiment_1", "One."], [2, 2, "encounter_1", "Two."]])
 	return p.finish()
@@ -1160,9 +1212,10 @@ func test_case_72_and_73_starting_over() -> String:
 			[1, 0, [0, 0, 0, 0, 0, 0, 0, 0], [], {}, "ready_to_roll", {}])
 	# Case 73.
 	var rolled: Dictionary = again.roll(5, 5)["roll"]
-	p.eq("shown", [rolled["prompt"], rolled["entry"]], [1, 1])
+	p.eq("shown", [rolled.get("prompt"), rolled.get("entry")], [1, 1])
 	again.say_all(["encounter", "One."])
-	p.eq("numbering starts again", again.g.history()[0]["id"], "encounter_1")
+	p.eq("numbering starts again", again.g.history().map(
+			func(line: Dictionary) -> String: return line["id"]), ["encounter_1"])
 	return p.finish() + again.finish()
 
 
@@ -1203,7 +1256,7 @@ func test_traits_case_28_and_29_costs_in_a_choice() -> String:
 	p.say(1)
 	p.asks("pay_cost", ["rm", "t"])
 	p.say("t")
-	p.eq("traits", [p.item("t")["checked"], p.item("sm")["lost"], p.item("rm")["lost"]],
+	p.eq("traits", [p.item("t").get("checked"), p.item("sm").get("lost"), p.item("rm").get("lost")],
 			[true, false, false])
 	var q := _play(steps, ["sm", "rm", "t"])
 	q.roll()
@@ -1217,14 +1270,13 @@ func test_traits_case_30_and_31_death_in_a_choice() -> String:
 	p.checked(["sm", "t"])
 	p.roll()
 	p.ended("unpaid_cost")
-	p.eq("cause", [p.g.summary()["cause"]["step_kind"], p.g.summary()["cause"]["costs"]],
-			["choice", [CHECK, LOSE_RESOURCE]])
+	p.eq("cause", p.cause(["step_kind", "costs"]), ["choice", [CHECK, LOSE_RESOURCE]])
 	p.eq("no request was made", p.last["events"], [])
 	var q := _play([_choice(1, [LOSE_EXPERIMENT, LOSE_RESOURCE])], ["sm"])
 	q.checked(["sm"])
 	q.roll()
 	q.ended("unpaid_cost")
-	q.eq("costs", q.g.summary()["cause"]["costs"], [LOSE_RESOURCE])
+	q.eq("costs", q.cause(["costs"]), [[LOSE_RESOURCE]])
 	return p.finish() + q.finish()
 
 
@@ -1263,8 +1315,9 @@ func test_containers_case_22_23_and_24_the_uncheck() -> String:
 				{"project_id": "pa", "step_kind": "create_entry", "step": 1})
 		p.say(answer)
 		# Declining the uncheck does not decline the step.
-		p.eq("last event", p.last["events"].back(), _step_event(1, WRITE_EXPERIMENT, "done", true))
-		p.eq("still checked", [p.item("sg")["checked"], p.item("t")["checked"]],
+		p.eq("last event", p.last["events"].slice(-1),
+				[_step_event(1, WRITE_EXPERIMENT, "done", true)])
+		p.eq("still checked", [p.item("sg").get("checked"), p.item("t").get("checked")],
 				[answer == "none", true])
 		p.ready(1)
 		if p.finish() != "":
@@ -1285,7 +1338,7 @@ func test_containers_case_25_26_and_27_other_ways_to_complete() -> String:
 	p.say_all(["pc1", "pa"])
 	p.asks("uncheck_after_completion", ["t", "none"], {"step_kind": "move_entry"})
 	p.say("t")
-	p.eq("pc", [p.item("pc")["state"], p.item("pc")["entries"]], ["active", []])
+	p.eq("pc", [p.item("pc").get("state"), p.item("pc").get("entries")], ["active", []])
 
 	var q := _play([MOVE], ["t"], {"ra": 1, "pa": 2, "px": 1})
 	q.checked(["t"])
@@ -1464,3 +1517,8 @@ func test_the_script_holds_no_limits_and_no_scene() -> String:
 		if code.contains(word):
 			return "game.gd uses " + word
 	return ""
+
+
+## This must stay the last test in the file.
+func test_no_test_above_stopped_at_a_script_error() -> String:
+	return _script_errors.finish()

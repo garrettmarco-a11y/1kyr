@@ -13,6 +13,8 @@ const LOSE_CONTAINER := {"kind": "lose_container"}
 const LOSE_ENTRY := {"kind": "lose_entry"}
 const WRITE_EXPERIMENT := {"kind": "create_entry", "entry_kind": "experiment"}
 
+var _script_errors := Shared.ScriptErrors.new()
+
 
 func _load(folder: String) -> Dictionary:
 	return PackLoader.new().load_pack(folder)["pack"]
@@ -51,7 +53,7 @@ func test_example_12_1_prompt_1_first_entry() -> String:
 	p.has("learn_to_read_the_grimoire", "state", "active")
 	p.has("learn_to_read_the_grimoire", "entries", [])
 	p.asks("choose_trait", ["dana"], {"step": 2})
-	p.eq("action", p.g.request()["options"][0]["action"], "kill")
+	p.eq("options in full", p.options(), [{"id": "dana", "action": "kill"}])
 	p.say("dana")
 	p.has("dana", "alive", false)
 	p.asks("create_trait", [], {"step": 3, "trait_kind": "skill", "type": ""})
@@ -78,10 +80,11 @@ func _example_12_2() -> Shared.Play:
 	p.checked(["draw_a_warding_circle", "patient_book_magic"])
 	p.at(3, {3: 2}, 6)
 	var rolled: Dictionary = p.roll(1, 1)["roll"]
-	p.eq("shown", [rolled["prompt"], rolled["entry"]], [3, 3])
+	p.eq("shown", [rolled.get("prompt"), rolled.get("entry")], [3, 3])
 	p.asks("write_entry", [], {"step": 1, "entry_kind": "experiment"})
 	p.say("I leave the ward open; the knocking comes in and sits down.")
-	p.eq("turn", [p.g.history()[0]["turn"], p.g.history()[0]["entry"]], [7, 3])
+	p.eq("turn and entry", p.g.history().map(func(line: Dictionary) -> Array:
+			return [line["turn"], line["entry"]]), [[7, 3]])
 	p.asks("place_entry", ["learn_to_read_the_grimoire", "prove_it_was_real", "new"])
 	return p
 
@@ -361,7 +364,7 @@ func test_pack_case_52_and_53_changing_a_prompt() -> String:
 	var changed := _load(_write_pack("changed", contents))
 	var p := Shared.Play.new(changed)
 	var rolled: Dictionary = p.roll(5, 4)["roll"]
-	p.eq("shown", [rolled["prompt"], rolled["entry"]], [2, 1])
+	p.eq("shown", [rolled.get("prompt"), rolled.get("entry")], [2, 1])
 	p.eq("text", _entry(changed, "2a")["text"], "A letter arrives. Who sent it?")
 	p.asks("create_trait", [], {"trait_kind": "skill", "type": "mundane"})
 
@@ -371,3 +374,8 @@ func test_pack_case_52_and_53_changing_a_prompt() -> String:
 	q.eq("the draft's text", _entry(original, "2a")["text"].begins_with("You've used subtle"), true)
 	q.asks("create_trait", [], {"trait_kind": "resource", "type": ""})
 	return p.finish() + q.finish()
+
+
+## This must stay the last test in the file.
+func test_no_test_above_stopped_at_a_script_error() -> String:
+	return _script_errors.finish()

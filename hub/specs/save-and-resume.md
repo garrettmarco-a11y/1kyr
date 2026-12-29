@@ -229,12 +229,18 @@ it says, and the checksum fits. Its version does not matter for this.
 
 ### 3.4 Which file is the saved game
 
-1. `game.sav.new`, if it is whole. It is then newer than `game.sav`, because one is written only after the other was complete.
-2. Otherwise `game.sav`, if it exists, whatever state it is in.
-3. Otherwise there is no saved game.
+The first of these that applies:
 
-A `game.sav.new` that is not whole is what a stopped save leaves behind. It is not a
-saved game: no message is given for it, and the next save writes over it.
+1. `game.sav.new`, if it is there and **cannot be read**. Nobody can tell whether it is the newest save, so the result is `cannot_open` (8.1), even beside a good `game.sav`.
+2. `game.sav.new`, if it is whole. It is then newer than `game.sav`, because one is written only after the other was complete.
+3. `game.sav`, if it exists, whatever state it is in.
+4. `game.sav.new`, if it is not **cut off**. It is then damaged, and is treated like any damaged file.
+5. Otherwise there is no saved game.
+
+A `game.sav.new` is **cut off** if the checks of 8.1 give `incomplete` for its bytes, or
+would if its version were 1. That is what a stopped save leaves behind. It is not a
+saved game: no message is given for it, and the next save writes over it. The same goes
+for any `game.sav.new` that is not whole beside a `game.sav`.
 
 ## 4. Putting the data into text
 
@@ -372,8 +378,10 @@ After each of these, before the screen shows the result:
 
 ### 6.1 The steps
 
-A copy **knows** a file if it opened it with "Continue" or wrote it itself. It
-remembers the SHA-256 of all the file's bytes, header included. When another game is
+A copy **knows** a file if it opened it with "Continue", or if the file holds a save
+this copy made, **also one whose writing or checking then failed**. It remembers the
+SHA-256 of all the file's bytes, header included: of an opened file when it is opened,
+and of its own save just before step 5 opens the file for writing. When another game is
 started it forgets the files it knew.
 
 One save goes through these steps. The first that fails ends it, with the error named,
@@ -382,16 +390,19 @@ and the later ones are not done.
 | # | Step | If it fails |
 |---|---|---|
 | 1 | **Make** the file's bytes in memory. Parse the JSON again and compare it with the data | `save_failed` |
-| 2 | **Look:** find the saved game (3.4). If there is one, this copy must know it. If there is none, go on | `save_changed` if it is not known; `save_failed` if it cannot be read |
+| 2 | **Look:** find the saved game (3.4). If there is one, this copy must know it. If there is none, or only a damaged `game.sav.new` (3.4, rule 4), go on | `save_failed` if it cannot be read; `save_changed` if it can and is not known |
 | 3 | **Folder:** make the save folder if it is missing | `save_failed` |
 | 4 | **Finish** an earlier save: if `game.sav.new` is whole, rename it to `game.sav` | `save_failed` |
-| 5 | **Write** all bytes to `game.sav.new`, flush, ask for the file error, close | `save_failed` |
-| 6 | **Check:** read `game.sav.new` back and compare every byte. From here on this copy knows it | `save_failed` |
+| 5 | **Write:** remember the SHA-256 of the bytes as known. Then write all of them to `game.sav.new`, flush, ask for the file error, close | `save_failed` |
+| 6 | **Check:** read `game.sav.new` back and compare every byte | `save_failed` |
 | 7 | **Replace:** rename `game.sav.new` to `game.sav` | `save_failed` |
 
 - `game.sav` itself is never opened for writing. A folder of either name is not a file, so it does not count as a saved game.
 - Step 4 is needed so that step 5 never empties the only whole file, or the newest one.
-- **Windows:** the system does not rename onto a file that exists. Godot's `rename_absolute()` therefore takes the old file away first. For a moment there may be no `game.sav`, and only a whole `game.sav.new`; 3.4 covers that. If another program holds `game.sav` open, the rename fails and both files stay.
+- If step 5 or 6 fails, a whole `game.sav.new` may be left. This copy knows it, so the next save passes step 2, finishes it in step 4 and goes on.
+- In step 2 a damaged `game.sav.new` without a `game.sav` is not in the way. One that was there before this game began has been put aside (9.3), so this one is a write of this game that went wrong.
+- A game begun with "Start without saving" does 9.3 again between steps 1 and 2, until it has worked.
+- **Windows:** the system does not rename onto a file that exists. Godot's `rename_absolute()` therefore takes the old file away first. For a moment there may be no `game.sav`, and only a whole `game.sav.new`; 3.4 covers that. If another program holds `game.sav` open, the rename fails and both files stay. If it holds `game.sav.new` open, `game.sav` is taken away and then the rename fails: only the whole `game.sav.new` is left, and it is the saved game. (Both were tried with Godot 4.8 on Windows 10.)
 - In step 5, a full disk can show up only in the file error, or only in step 6. Both must be looked at.
 
 ### 6.2 Stopped at any point
@@ -403,7 +414,7 @@ and the later ones are not done.
 | before step 5 | old | none | old |
 | in step 5 | old | empty, or the first part | old |
 | after step 5 or 6 | old | new, whole | new |
-| in step 7, on Windows | none | new, whole | new |
+| in step 7, on Windows; or its rename was refused after `game.sav` was taken away | none | new, whole | new |
 | after step 7 | new | none | new |
 | in step 5 of the first save ever | none | empty, or the first part | nothing: there is no saved game yet |
 
@@ -434,12 +445,15 @@ power cut in the same second is not fully covered (open question 3).
 
 | To make fail | Do |
 |---|---|
+| step 1 | give data that holds a float |
 | step 3 | give a save folder whose path runs through a file, such as `user://t/file/saves` where `user://t/file` is a file |
 | step 5 | make a folder named `game.sav.new` in the save folder |
 | step 7 | make a folder named `game.sav` in the save folder |
+| step 5 after all bytes are written | all writing goes through one function that a test can replace with one that writes the bytes and then reports an error |
+| step 6, and step 2 | all reading goes through one function that a test can replace with one that refuses, once or until told otherwise, for one file name or for all |
 | any rename | all renaming goes through one function that a test can replace with one that refuses |
 
-Taking the folder away again repairs it, and the next action must save.
+When the cause is gone, the next accepted action must save, whichever step had failed.
 
 ## 8. Opening a save
 
@@ -451,7 +465,7 @@ The checks run in this order, and the first that applies decides.
 | # | Check | Result |
 |---|---|---|
 | 1 | there is no saved game (3.4) | `no_save` |
-| 2 | the file is there and cannot be opened or read | `cannot_open` |
+| 2 | the saved game is there and cannot be opened or read; this includes rule 1 of 3.4 | `cannot_open` |
 | 3 | it is empty | `incomplete` |
 | 4 | it has no line feed, and it begins with `1kyr-save` or is itself a beginning of that word | `incomplete` |
 | 5 | its first line does not have the form of a header, or there is no line feed | `damaged` |
@@ -464,6 +478,10 @@ The checks run in this order, and the first that applies decides.
 
 The bytes are checked by a function that is given the bytes, or nothing if the file
 could not be read. So a test needs no locked file for row 2.
+
+A file held by another program does not look missing: `FileAccess.file_exists()` is
+true for it, and only opening it fails. The two must be told apart, or a locked save
+would be taken for no save.
 
 ### 8.2 Data that does not fit
 
@@ -537,7 +555,7 @@ ending. It does not ask.
 The screen is worked out when it opens. **When a button is pressed the folder is looked
 at again.** If the saved game is no longer the same file, nothing is done but showing
 the screen as it is now, with the line "The saved game has changed. This is how it is
-now."
+now." A file that could not be read counts as the same for as long as it cannot be read.
 
 ### 9.2 Starting another game
 
@@ -563,12 +581,13 @@ then starts the game that was chosen, whose first save follows at once (section 
 ### 9.3 Setting aside
 
 1. The saved game must still be the file the player was asked about, by its SHA-256. One that could not be read must still be unreadable. Otherwise nothing is done, and the start screen is shown again as in 9.1.
-2. If the saved game is `game.sav.new`, rename it to `game.sav` first.
+2. If the saved game is `game.sav.new`, rename it to `game.sav` first. **Not if it cannot be read** (3.4, rule 1): it may be only the first part of a save, and the rename would replace a good `game.sav`. That counts as a refused rename, and nothing is moved.
 3. The new name is `old-game-<n>.sav`, with the first `n` from 1 for which there is neither a file nor a folder of that name. **A name that is taken is passed over; nothing is ever replaced.** Look just before renaming, because Godot's rename would replace it. If the name differs from the one in the question, the player is not asked again.
 4. Rename `game.sav` to it. The file's bytes are not touched. A `game.sav.new` that is not whole may stay; it is not a saved game.
 
-If a rename in step 2 or 4 is refused, the old file stays where it is and no game is
-started yet. The player sees:
+If a rename in step 2 or 4 is refused, the old file is kept and no game is started yet.
+This is the usual course after `cannot_open`: a file that another program keeps from
+being read mostly cannot be renamed either. The player sees:
 
 > **The old game could not be put aside.**
 > Another program may be using the file. If you start another game now, it is not saved
@@ -576,10 +595,25 @@ started yet. The player sees:
 >
 > [ Go back ]   [ Start without saving ]
 
-After "Start without saving", every save first tries 9.3 again. As long as it is
-refused, the save fails with `save_failed`; as soon as it works, saving goes on as
-usual. If the old file has changed in the meantime, the save fails with `save_changed`
-instead. The old file is never written over. So a new game can always be started.
+After "Start without saving" the new game begins, and **every save of it, the first
+included, tries to put the old file aside before it writes**:
+
+1. Find the saved game (3.4). If there is none any more, there is nothing to put aside.
+2. Judge it by what the player was asked about:
+
+| The player was asked about | The saved game now | Then |
+|---|---|---|
+| a file that could be read | cannot be read | the save ends with `save_failed` |
+| | has another SHA-256 | the save ends with `save_changed`; nothing is moved |
+| | is the same | go on |
+| a file that **could not be read** | anything, **whether it can be read by now or not** | go on. The player has agreed to put it aside, and there is no SHA-256 to compare. That it can be read now is not a change |
+
+3. Do steps 2 to 4 above. If a rename is refused, the save ends with `save_failed`.
+
+Once it has worked, or there was nothing to put aside, it is **not done again** in this
+game, even if the rest of that save fails: from then on the file in that place is this
+game's own. Saving goes on as in section 6. The old file is never written over, so a new
+game can always be started.
 
 A game set aside is not offered anywhere. A person can bring it back while the game is
 closed, by moving `game.sav` away and giving the old file that name.
@@ -600,6 +634,7 @@ lock file, so nothing can be left locked after a crash.
 - Two copies that opened the same save both know it. The first one to act saves. The other is told at its own next action.
 - If there is no saved game at all, for example because somebody deleted the file, a copy writes: nothing can be lost by it.
 - On the start screen, 9.1 and 9.3 keep a copy from opening or putting aside a file that has changed since it was shown.
+- One exception: a file that could not be read when the player put it aside is moved as soon as it can be, even if another copy has since gone on with it. Nothing is lost: it is all in `old-game-<n>.sav`, and the other copy is told with `save_changed`.
 - Two saves within the same few milliseconds could still cross. One person at one keyboard cannot do that.
 
 ## 11. What the rules offer to callers
@@ -613,7 +648,8 @@ choose the names and how to divide them; the behaviour is fixed.
 | check bytes | the bytes, or nothing | a result of 8.1; for `ready` also the data |
 | make bytes | the data | the file's bytes |
 | save | the data | `{"error": ""}`, or `save_failed` or `save_changed`; also each step of 6.1 alone |
-| set aside | the SHA-256 the player was asked about | `{"error": "", "name": "old-game-1.sav"}`, or `save_changed` or `set_aside_failed` |
+| set aside | the SHA-256 the player was asked about, or that the file could not be read | `{"error": "", "name": "old-game-1.sav"}`, or `save_changed` or `set_aside_failed` |
+| start without saving | the same | nothing; every later save does the list in 9.3 first |
 | take the state of a game, and make a game from it | 2.4 | the state as a copy; a game |
 | the same for creation | the draft | `wizard-creation.md`, section 7 |
 
@@ -785,7 +821,7 @@ the message of 8.4 is shown. Then start another game: `old-game-1.sav` has the o
 | 83 | `old-game-2.sav` exists | put a game aside | `old-game-1.sav` |
 | 84 | the saved game is a whole `game.sav.new`, beside an older `game.sav` | put it aside | `old-game-1.sav` has the newer bytes; no part of it is left under the other names |
 | 85 | renaming is made to refuse | put a game aside; "Go back" | the message of 9.3; byte by byte |
-| 86 | the same | "Start without saving"; act twice; then renaming works; act again | `save_failed` twice, with the old file unchanged; then the old file is `old-game-1.sav` and the new game is saved |
+| 86 | the same | "Start without saving"; act twice; then renaming works; act again | `save_failed` three times, the start included, with the old file unchanged; then the old file is `old-game-1.sav` and the new game is saved |
 | 87 | case 81 | move `game.sav` away and rename `old-game-1.sav` to `game.sav` | the old game opens as it was |
 | 88 | each kind of saved game: creation at question 5; at the look over; in progress; finished; ready-made; a pack without a limit | read the start screen | the lines of 9.1 |
 | 89 | a pack without `creation.json` | read the start screen | no "Make a new wizard" |
@@ -801,6 +837,32 @@ Two sets of objects, A and B, on one folder.
 | 92 | both show the start screen with one | A continues it and answers; B presses "Continue" | the same |
 | 93 | B shows the question of 9.2 | A answers in that game; B presses "Put it aside and start" | nothing is moved; B shows the start screen as it is now |
 | 94 | A plays; the file is deleted | A answers | saved again |
+
+### Files that are held, and saves that fail late
+
+Reading, writing and renaming are made to refuse as in section 7.
+
+| # | Start | Action | Expected |
+|---|---|---|---|
+| 97 | a saved game; the reading back in step 6 refuses once | answer; open the folder with new objects; answer again in the first game | `save_failed`; the folder opens with the first answer; then **saved, not `save_changed`**: only `game.sav`, with both answers |
+| 98 | no saved game; the same refusal | start a game; roll | `save_failed`, with a whole `game.sav.new`; then saved, only `game.sav` |
+| 99 | a saved game; step 5 writes everything and reports an error, once | answer; answer again | as case 97 |
+| 100 | a saved game; from step 6 on, all reading refuses | answer twice; reading works again; answer | `save_failed` twice; then saved, with every answer |
+| 101 | A and B continue the same save; renaming refuses for B only | B answers; A answers; renaming works; B answers | B: `save_failed`, with a whole `game.sav.new`. A: `save_changed`, since that file is not A's. B: saved |
+| 102 | a saved game; the rename in step 7 takes `game.sav` away and then refuses, once | answer; open the folder; answer again | `save_failed`; the folder opens with that answer; then saved, only `game.sav` |
+| 103 | `game.sav` is a good save; reading and renaming it refuse | look; "Play the ready-made wizard", "Put it aside and start"; "Start without saving"; roll | `cannot_open`; the message of 9.3; `save_failed` for the start and the roll; the old file byte by byte |
+| 104 | case 103 | reading and renaming work again; answer | **saved, not `save_changed`**: `old-game-1.sav` has the old bytes, `game.sav` the new game |
+| 105 | case 103 | reading works again, renaming does not; answer; renaming works; answer | `save_failed`; then as case 104 |
+| 106 | `game.sav` cannot be read; the question of 9.2 is shown | it can be read again; "Put it aside and start" | nothing is moved; the start screen as it is now, with "Continue" |
+| 107 | a good `game.sav`, and a `game.sav.new` that cannot be read | look; start another game; "Put it aside and start" | `cannot_open`, with the path of `game.sav.new`; the message of 9.3; byte by byte |
+| 108 | case 107, "Start without saving" | reading works again, and `game.sav.new` is half a save; act | `old-game-1.sav` has the bytes of the good `game.sav`; the new game is saved |
+| 109 | the same | the same, but `game.sav.new` is whole | `old-game-1.sav` has the bytes of `game.sav.new`; the new game is saved |
+| 110 | only a `game.sav.new` that cannot be read | look | `cannot_open`, not `no_save` |
+| 111 | only a `game.sav.new`, of full length with one letter changed | look; start another game | `damaged`; `old-game-1.sav` has its bytes |
+| 112 | no saved game; step 5 writes one letter wrong, once | start a game; roll | `save_failed`; then saved: its own bad file is not in the way |
+| 113 | case 86 before renaming works; a folder named `game.sav.new` is made | renaming works; act; remove the folder; act | the first act puts the old file aside and gives `save_failed`; the second saves. There is no `old-game-2.sav` |
+| 114 | case 86 before renaming works | the old file is changed; renaming works; act twice | `save_changed` twice; the old file is not moved |
+| 115 | the same | the old file is taken away; act | saved; there is no `old-game-1.sav` |
 
 ### The owner's own save
 
@@ -822,7 +884,8 @@ These wait for the screens. Use a Windows desktop build or run the project.
 7. Put a game aside. The question makes plain what happens to it, and the file is where it says.
 8. Open `game.sav` in an editor, change a word and save it. The message is plain and does not alarm, and another game can be started.
 9. Open the game in two windows, and play in both. The line in the second one is noticed and tells you what to do.
-10. Saving is never felt: no pause after an answer.
+10. Hold `game.sav` open in a program that locks it, and start the game. The message says that another program may be using the file. Start another game without saving, close the other program, and answer once more: the line about saving goes away, and the old game is in the folder under its new name.
+11. Saving is never felt: no pause after an answer.
 
 ## 14. Where each rule is covered
 
@@ -832,16 +895,16 @@ These wait for the screens. Use a Windows desktop build or run the project.
 | a save and load at every kind of question, in creation and in play | 1 to 14, 30 to 32 |
 | saved and loaded after every action, it ends the same, dice included; closing cannot change a roll | 16, 27 to 29, 35 to 37 |
 | text comes back exactly as typed | 40 to 42 |
-| a stop while saving: the last complete save still opens | 44 to 52 |
-| damaged, or from another version: a plain message, never deleted or overwritten, and a new game can be started | 53 to 63, 85, 86 |
-| if saving fails the player is told and can go on | 64 to 70 |
+| a stop while saving: the last complete save still opens | 44 to 52, 97 to 99, 102 |
+| damaged, or from another version: a plain message, never deleted or overwritten, and a new game can be started | 53 to 63, 85, 86, 103 to 111 |
+| if saving fails the player is told and can go on | 64 to 70, 97 to 105, 112 to 115 |
 | a finished game reopens on its ending | 71 to 73 |
 | close the window in the middle of a third prompt and carry on | 26; check 1 |
 
 | Rule in `hub/roadmap.md`, Stage 2 | Section | Cases |
 |---|---|---|
 | automatic, after every roll and accepted answer; typed text is not saved | 5 | 27, 33, 43 |
-| one game at a time; asks first; set aside, not deleted | 9 | 79 to 87 |
+| one game at a time; asks first; set aside, not deleted | 9 | 79 to 87, 103 to 115 |
 | a save keeps its own copy of the pack | 2.1 | 74 to 77 |
 
 ## 15. Changes needed in other specs
@@ -859,8 +922,10 @@ in `wizard-creation.md`, section 16.
 | 3, first bullet | Add: opening a save sets the seed and then the state of the generator that was passed in; nothing else does |
 | 7.1, table | `game_over`: "read the summary; start over" becomes "read the summary". Starting another game is not an action of the finished game |
 | 7.2, after "Between two actions" | Add: the whole state between two actions can be handed out as plain data, and a game made again from it goes on exactly the same. The fields are in `save-and-resume.md`, 2.4 |
+| 10.3, error table | `game_over`: "any action but starting over or reading, once the game has ended" becomes "any action but reading, once the game has ended" |
 | 11.4 | The heading "Starting over" becomes "Another game". Add: the player gets there from the start screen, and the finished game's file is set aside first |
-| 13 | Add cases 1 to 28 of this spec, or refer to them |
+| 13 | Add cases 1 to 28 of this spec, or refer to them. The heading "Starting over" becomes "Another game", and "start over" in cases 72 and 73 becomes "make a new game from the same pack and wizard" |
+| 14, last row | "start over" becomes "start another" |
 | 15, question 10 | "The interface may still discard a game and make a new one" becomes "Another game can be started from the start screen, which sets the old one aside" |
 | 15, question 11 | Add: closing the program and opening it again undoes nothing |
 
@@ -877,6 +942,7 @@ in `wizard-creation.md`, section 16.
 | new section | The start screen: layout, node names and keyboard, with the wording of sections 8.4 and 9 of this spec |
 | 5 and 6 | Add: after "Continue" the roll area, the marks and the lines on what just happened are made from the saved data, and look as before |
 | 6 | Add the line of section 7 of this spec, in a place of its own that is seen in creation, in play and at the end |
+| 7.3.1 | "From the limit in `balance.gd`" becomes "from the game's own limits" |
 | 8, last paragraph | Take "starting over" out of the list of things that ask nothing. Closing the window stays in it, because everything accepted is saved. Add: putting a game aside is confirmed on the start screen |
 | 9, "Start over" | It goes to the start screen and writes nothing (9.4 of this spec). "Makes a new game from the same pack with the same generator" and "offered only here" go |
 | 13.1 | The save folder is a third thing a test gives the scene before it enters the tree, and **every test must give one**. The program opens on the start screen, so tests need a way straight to a new game |
@@ -921,7 +987,11 @@ These also say now that the game does not save, or depend on it:
 | `scripts/ui/play_screen.gd` | the constant `NOT_SAVED` and its use |
 | `tests/test_play_screen.gd` | the check of that line; and a save folder for every test that makes the scene |
 
-`wizard-creation.md` needs none.
+### `wizard-creation.md`
+
+| Section | Change |
+|---|---|
+| 10, introduction | "Filled in from the pack, the answers and `balance.gd`" becomes "filled in from the pack, the answers and the limits this creation was made with (`save-and-resume.md`, 2.3)" |
 
 ## 16. Open questions
 
@@ -938,3 +1008,4 @@ Each has a default, used above, so building can go on.
 9. **Closing the window while the last save has failed.** Default: not confirmed; the line on the screen has said what will be lost.
 10. **A way back to the start screen in the middle of a game.** Default: none. Closing the window loses nothing.
 11. **Which copy wins when two are open.** Default: the first to save. The other is told, and what it does is not kept.
+12. **A file that could not be read when it was put aside, and can be read later.** Default: it is still put aside, as the player agreed, and not offered again. It keeps all its text, and question 7 says how to get it back.

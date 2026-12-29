@@ -1,17 +1,20 @@
 class_name PackLoader
 extends RefCounted
 ## Reads a prompt pack folder and checks all of it.
-## The format is in hub/specs/prompt-pack-format.md.
+## The format is in hub/specs/prompt-pack-format.md, and that of creation.json in
+## hub/specs/wizard-creation.md, section 3.
 ##
 ## load_pack() returns {"pack": ..., "errors": [...]}: either a pack and no
 ## errors, or null and every error found. A pack is plain data:
-##   {name, wraps, prompt_limit, prompts: [...], wizard: {...}}
+##   {name, wraps, prompt_limit, prompts: [...], wizard: {...}, creation: {steps: [...]}}
+## creation is null if the folder has no creation.json.
 ## An error is {file, place, code, message}; describe_error() makes it one line.
 ## The rules read the pack and never change it: copy the wizard for a new game.
 
 const SETTINGS_FILE := "pack.json"
 const PROMPTS_FILE := "prompts.json"
 const WIZARD_FILE := "wizard.json"
+const CREATION_FILE := "creation.json"
 
 const TYPES: Array[String] = ["mundane", "magical"]
 const DISPOSITIONS: Array[String] = ["friendly", "neutral", "hostile"]
@@ -50,6 +53,27 @@ const STEP_FIELDS := {
 	"condition": [["when", "steps"], []],
 }
 
+## The same for each kind of creation step.
+const CREATION_STEP_FIELDS := {
+	"name": [[], ["text"]],
+	"concept": [[], ["text"]],
+	"characters": [["ask"], ["text"]],
+	"skills": [["ask"], ["text"]],
+	"resources": [["ask"], ["text"]],
+	"tradition": [["linked_kinds"], ["text", "linked_text"]],
+	"entries": [["ask"], ["text"]],
+}
+const NEEDED_CREATION_STEPS: Array[String] = ["name", "concept", "entries"]
+const LINKED_KINDS: Array[String] = ["character", "skill", "resource"]
+
+## For each creation step with an `ask`: what its groups may hold besides `count`.
+const GROUP_FIELDS := {
+	"characters": ["type", "is_heir"],
+	"skills": ["type"],
+	"resources": ["type"],
+	"entries": ["entry_kind"],
+}
+
 var _file := ""
 var _errors: Array[Dictionary] = []
 var _id_places := {}
@@ -64,6 +88,8 @@ func load_pack(folder: String) -> Dictionary:
 	var pack := _load_file(folder, SETTINGS_FILE, _settings)
 	pack.merge(_load_file(folder, PROMPTS_FILE, _prompts))
 	pack["wizard"] = _load_file(folder, WIZARD_FILE, _wizard)
+	pack["creation"] = _load_file(folder, CREATION_FILE, _creation) \
+			if _is_there(folder.path_join(CREATION_FILE)) else null
 	return {"pack": pack if _errors.is_empty() else null, "errors": _errors}
 
 
@@ -74,6 +100,11 @@ static func describe_error(error: Dictionary) -> String:
 
 
 # --- Files ---
+
+## A folder of that name counts too: it cannot be read, which is worth an error.
+func _is_there(path: String) -> bool:
+	return FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path)
+
 
 func _load_file(folder: String, file_name: String, check: Callable) -> Dictionary:
 	_file = file_name
@@ -204,17 +235,8 @@ func _step(value: Variant, place: String) -> Dictionary:
 	if not _is_object(value, place):
 		return {}
 	var data: Dictionary = value
-	var kind_place := _at(place, "kind")
-	if not data.has("kind"):
-		_missing_field(place, "kind")
-		return {}
-	if not data["kind"] is String:
-		_bad_type(kind_place, "text")
-		return {}
-	var kind: String = data["kind"]
-	if not STEP_FIELDS.has(kind):
-		_error(kind_place, "unknown_step_kind", "%s is not a step kind; use %s."
-				% [_show(kind), _any_of(STEP_FIELDS.keys())])
+	var kind := _step_kind(data, place, STEP_FIELDS.keys())
+	if kind == "":
 		return {}
 	var required: Array = STEP_FIELDS[kind][0]
 	var optional: Array = STEP_FIELDS[kind][1]
@@ -226,6 +248,22 @@ func _step(value: Variant, place: String) -> Dictionary:
 	if kind == "create_character" and not step.has("if_none_fits"):
 		step["if_none_fits"] = false
 	return step
+
+
+## Returns "" if the kind is missing or not one of these.
+func _step_kind(data: Dictionary, place: String, known: Array) -> String:
+	if not data.has("kind"):
+		_missing_field(place, "kind")
+		return ""
+	var kind_place := _at(place, "kind")
+	if not data["kind"] is String:
+		_bad_type(kind_place, "text")
+		return ""
+	if not known.has(data["kind"]):
+		_error(kind_place, "unknown_step_kind", "%s is not a step kind; use %s."
+				% [_show(data["kind"]), _any_of(known)])
+		return ""
+	return data["kind"]
 
 
 ## A field has the same meaning in every step kind that takes it.
@@ -461,6 +499,124 @@ func _id(value: Variant, place: String) -> String:
 	else:
 		_id_places[id] = place
 	return id
+
+
+# --- Wizard creation ---
+
+func _creation(data: Dictionary) -> Dictionary:
+	_check_fields(data, "", ["steps"])
+	var steps := []
+	if data.has("steps"):
+		var items := _list(data["steps"], "steps", "at least one step")
+		for i in items.size():
+			steps.append(_creation_step(items[i], "step %d" % (i + 1)))
+		_check_creation_kinds(steps)
+	return {"steps": steps}
+
+
+## Empty if the kind of the step is not known.
+func _creation_step(value: Variant, place: String) -> Dictionary:
+	if not _is_object(value, place):
+		return {}
+	var data: Dictionary = value
+	var kind := _step_kind(data, place, CREATION_STEP_FIELDS.keys())
+	if kind == "":
+		return {}
+	var required: Array = CREATION_STEP_FIELDS[kind][0]
+	var optional: Array = CREATION_STEP_FIELDS[kind][1]
+	_check_fields(data, place, ["kind"] + required, optional)
+	var step := {"kind": kind}
+	if data.has("ask") and required.has("ask"):
+		step["ask"] = _ask(data["ask"], place, kind)
+	if data.has("linked_kinds") and required.has("linked_kinds"):
+		step["linked_kinds"] = _several_of(data["linked_kinds"], _at(place, "linked_kinds"),
+				LINKED_KINDS)
+	for field: String in optional:
+		step[field] = _text(data[field], _at(place, field), 0) if data.has(field) else ""
+	return step
+
+
+func _ask(value: Variant, step_place: String, step_kind: String) -> Array:
+	var place := _at(step_place, "ask")
+	var errors_before := _errors.size()
+	_has_heir = false
+	var groups := []
+	var items := _list(value, place, "at least one group")
+	for i in items.size():
+		groups.append(_group(items[i], _at(step_place, "ask %d" % (i + 1)), step_kind))
+	if step_kind == "entries" and _errors.size() == errors_before:
+		_check_starting_entries(groups, step_place)
+	return groups
+
+
+func _group(value: Variant, place: String, step_kind: String) -> Dictionary:
+	if not _is_object(value, place):
+		return {}
+	var data: Dictionary = value
+	var optional: Array = GROUP_FIELDS[step_kind]
+	_check_fields(data, place, ["count"], optional)
+	var group := {}
+	if data.has("count"):
+		group["count"] = _whole_number(data["count"], _at(place, "count"))
+	if data.has("type") and optional.has("type"):
+		group["type"] = _one_of(data["type"], _at(place, "type"), TYPES)
+	if data.has("is_heir") and optional.has("is_heir"):
+		group["is_heir"] = _flag(data["is_heir"], _at(place, "is_heir"))
+		if data["is_heir"] is bool:
+			_check_heir_group(group, _at(place, "is_heir"))
+	if data.has("entry_kind") and optional.has("entry_kind"):
+		group["entry_kind"] = _one_of(data["entry_kind"], _at(place, "entry_kind"), ENTRY_KINDS)
+	return group
+
+
+## A count or type that already has an error of its own is not held against the Heir.
+func _check_heir_group(group: Dictionary, place: String) -> void:
+	if not group["is_heir"]:
+		_error(place, "bad_value", "false is not allowed; use true, or leave the field out.")
+	elif group.get("type", "mundane") == "mundane" or group.get("count", 1) > 1:
+		_error(place, "bad_value", "true is not allowed here; "
+				+ "the Heir needs a group with the type \"magical\" and a count of 1.")
+	elif _has_heir:
+		_error(place, "bad_value", "true is not allowed again; only one group may be the Heir.")
+	else:
+		_has_heir = true
+
+
+## Each starting entry fills a slot, and one of them must be able to be an Encounter.
+func _check_starting_entries(groups: Array, step_place: String) -> void:
+	var total := 0
+	for i in groups.size():
+		total += groups[i]["count"]
+		if total > Balance.MAX_ACTIVE_CONTAINERS:
+			_error(_at(step_place, "ask %d > count" % (i + 1)), "bad_value",
+					"%d starting entries are not allowed; use at most %d together."
+					% [total, Balance.MAX_ACTIVE_CONTAINERS])
+			break
+	if groups.all(func(group: Dictionary) -> bool: return group.get("entry_kind") == "experiment"):
+		_error(_at(step_place, "ask"), "bad_value", "\"experiment\" is not allowed for every group; "
+				+ "one must be \"encounter\" or leave entry_kind out, so that there can be a Relationship.")
+
+
+## Which steps there are, and in what order. Waits until every kind is known.
+func _check_creation_kinds(steps: Array) -> void:
+	var kinds := steps.map(func(step: Dictionary) -> String: return step.get("kind", ""))
+	if kinds.is_empty() or kinds.has(""):
+		return
+	for kind in NEEDED_CREATION_STEPS:
+		if not kinds.has(kind):
+			_error("steps", "bad_value", "there is no %s step; add one." % _show(kind))
+	var has_repeat := false
+	for i in kinds.size():
+		var first := kinds.find(kinds[i])
+		if first < i:
+			has_repeat = true
+			_error("step %d > kind" % (i + 1), "bad_value",
+					"%s is already used at step %d; use each kind of step once."
+					% [_show(kinds[i]), first + 1])
+	var entries_at := kinds.find("entries")
+	if not has_repeat and entries_at != -1 and entries_at != kinds.size() - 1:
+		_error("step %d > kind" % (entries_at + 1), "bad_value",
+				"\"entries\" is not allowed here; it must be the last step.")
 
 
 # --- Values ---

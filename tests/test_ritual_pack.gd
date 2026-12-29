@@ -1,12 +1,14 @@
 extends RefCounted
 ## The Stage 1 pack, compared with its spec. The expected texts, steps and wizard
 ## are read from the spec itself, so they are not written out a third time here.
-## Case numbers are those of hub/specs/prompt-pack-format.md, section 11.
+## Case numbers are those of hub/specs/prompt-pack-format.md, section 11. Those of
+## hub/specs/wizard-creation.md, section 13, are written "creation_case".
 
 const PACK := "res://assets/packs/ritual"
 const SPEC := "res://hub/specs/prompt-pack-format.md"
+const CREATION_SPEC := "res://hub/specs/wizard-creation.md"
 const ABSENT := "<absent>"
-const FILES: Array[String] = ["pack.json", "prompts.json", "wizard.json"]
+const FILES: Array[String] = ["pack.json", "prompts.json", "wizard.json", "creation.json"]
 
 
 func test_case_01_settings_and_size() -> String:
@@ -143,6 +145,90 @@ func test_case_55_no_prompt_text_in_scripts() -> String:
 	return ""
 
 
+# --- The questions of wizard creation ---
+
+func test_creation_case_60_equals_the_spec() -> String:
+	var unusable := _pack_problem()
+	if unusable != "":
+		return unusable
+	var spec := FileAccess.get_file_as_string(CREATION_SPEC)
+	var block := spec.get_slice("### 3.2", 1).get_slice("```json", 1).get_slice("```", 0)
+	var expected: Variant = JSON.parse_string(block)
+	if not expected is Dictionary or _get_in(expected, ["steps", 6, "kind"]) != "entries":
+		return "no creation data found in the spec"
+	expected = _with_ints(expected)
+	expected["steps"][0]["text"] = ""
+	var creation: Variant = _pack().get("creation")
+	var problem := _same(creation, expected)
+	if problem != "":
+		return problem
+	return _same([_get_in(creation, ["steps", 0]), _get_in(creation, ["steps", 3, "ask"]),
+			_get_in(creation, ["steps", 6, "ask"])],
+			[{"kind": "name", "text": ""}, [{"count": 3}],
+			[{"count": 1, "entry_kind": "encounter"}, {"count": 3}]])
+
+
+## The loading part. The number in the file is all that changes.
+func test_creation_case_61_another_number_of_skills() -> String:
+	for count: int in [4, 1]:
+		var data := _creation_data()
+		data["steps"][3]["ask"][0]["count"] = count
+		var problem := _creation_loads_as(data)
+		if problem != "":
+			return "%d Skills: %s" % [count, problem]
+	return ""
+
+
+## The loading part.
+func test_creation_case_62_one_skill_of_a_fixed_type() -> String:
+	var data := _creation_data()
+	data["steps"][3]["ask"] = [{"count": 1, "type": "magical"}, {"count": 2}]
+	return _creation_loads_as(data)
+
+
+## The loading part.
+func test_creation_case_63_as_many_entries_as_slots_and_one_more() -> String:
+	var data := _creation_data()
+	data["steps"][6]["ask"][1]["count"] = 4
+	var problem := _creation_loads_as(data)
+	if problem != "":
+		return "5 entries: " + problem
+	data["steps"][6]["ask"][1]["count"] = 5
+	return _creation_refused(data, "step 7 > ask 2 > count")
+
+
+func test_creation_case_64_only_experiments() -> String:
+	var data := _creation_data()
+	data["steps"][6]["ask"] = [{"count": 4, "entry_kind": "experiment"}]
+	return _creation_refused(data, "step 7 > ask")
+
+
+## The loading part.
+func test_creation_case_65_no_tradition_step() -> String:
+	var data := _creation_data()
+	data["steps"].remove_at(5)
+	return _creation_loads_as(data)
+
+
+## The loading part.
+func test_creation_case_66_skills_before_characters() -> String:
+	var data := _creation_data()
+	data["steps"].insert(2, data["steps"].pop_at(3))
+	var problem := _same(_get_in(data, ["steps", 2, "kind"]), "skills")
+	return problem if problem != "" else _creation_loads_as(data)
+
+
+## The rest of the pack is the same, so the ready-made wizard plays as before.
+func test_creation_case_68_no_creation_file() -> String:
+	var unusable := _pack_problem()
+	if unusable != "":
+		return unusable
+	var expected := _pack()
+	expected["creation"] = null
+	var result := _load_copy({"creation.json": null})
+	return _same(result, {"pack": expected, "errors": []})
+
+
 # --- Helpers ---
 
 ## The loaded pack, or {} if it does not load.
@@ -214,19 +300,48 @@ func _with_ints(value: Variant) -> Variant:
 	return value
 
 
-## Loads a copy of the pack under user:// that has these prompts instead.
 func _load_with_prompts(prompts: Dictionary) -> Dictionary:
+	return _load_copy({"prompts.json": prompts})
+
+
+## What is written in the pack's creation.json, for a test to change.
+func _creation_data() -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string(PACK + "/creation.json"))
+
+
+## The pack with this creation data loads, and holds what was written.
+func _creation_loads_as(data: Dictionary) -> String:
+	var result := _load_copy({"creation.json": data})
+	if result["pack"] == null:
+		return "errors: %s" % [result["errors"]]
+	var expected: Dictionary = _with_ints(data)
+	expected["steps"][0]["text"] = ""
+	return _same(_get_in(result, ["pack", "creation"]), expected)
+
+
+func _creation_refused(data: Dictionary, place: String) -> String:
+	var result := _load_copy({"creation.json": data})
+	var found: Array = result["errors"].map(func(error: Dictionary) -> Array:
+			return [error["file"], error["code"], error["place"]])
+	return _same([result["pack"], found], [null, [["creation.json", "bad_value", place]]])
+
+
+## Loads a copy of the pack under user:// in which some files hold other data.
+## A file changed to null is left out.
+func _load_copy(changes: Dictionary) -> Dictionary:
 	var folder := "user://test_ritual_pack_%d" % OS.get_process_id()
 	DirAccess.make_dir_recursive_absolute(folder)
 	for file_name in FILES:
 		var text := FileAccess.get_file_as_string(PACK.path_join(file_name))
-		if file_name == "prompts.json":
-			text = JSON.stringify(prompts, "  ", false)
+		if changes.has(file_name):
+			if changes[file_name] == null:
+				continue
+			text = JSON.stringify(changes[file_name], "  ", false)
 		var file := FileAccess.open(folder.path_join(file_name), FileAccess.WRITE)
 		file.store_string(text)
 		file.close()
 	var result := _load(folder)
-	for file_name in FILES:
+	for file_name in DirAccess.get_files_at(folder):
 		DirAccess.remove_absolute(folder.path_join(file_name))
 	DirAccess.remove_absolute(folder)
 	return result

@@ -325,7 +325,7 @@ func test_pack_case_04_a_new_game() -> String:
 
 
 func _write_pack(name: String, contents: Dictionary) -> String:
-	var folder := "user://test_game_packs/" + name
+	var folder := "user://test_game_packs_%d/" % OS.get_process_id() + name
 	DirAccess.make_dir_recursive_absolute(folder)
 	for file_name: String in contents:
 		var file := FileAccess.open(folder.path_join(file_name), FileAccess.WRITE)

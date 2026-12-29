@@ -5,7 +5,8 @@ extends RefCounted
 
 const Errors := preload("res://tests/test_game.gd").ScriptErrors
 const RITUAL := "res://assets/packs/ritual"
-const PACKS := "user://test_play_screen"
+## The process id keeps test runs that share user:// apart.
+static var PACKS := "user://test_play_screen_%d" % OS.get_process_id()
 const SENTENCE := "I write it down; the lamp goes out."
 
 const WRITE := {"kind": "create_entry"}

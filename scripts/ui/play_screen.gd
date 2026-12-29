@@ -1,0 +1,372 @@
+extends Control
+## The one screen of the game, and the project's main scene. It shows the state,
+## the open request and the record of the rules, sends back the player's answers,
+## and after each one reads everything again. It decides no rule.
+## hub/specs/play-screen.md.
+##
+## Before the screen enters the tree, pack_folder and rng may be given other
+## values. After an action everything but sizes and scrolling is up to date when
+## the call returns; those follow on the next frame.
+
+const Game := preload("res://scripts/sim/game.gd")
+
+const SMALLEST_WINDOW := Vector2i(1024, 600)
+const MARGIN := 10
+const PROMPT_SHARE := 45
+const REQUEST_SHARE := 55
+const BACKGROUND := Color(0.22, 0.22, 0.25)
+
+const NO_ROLL := "No roll yet. You start on prompt 1."
+const NOT_SAVED := "This version does not save. Closing the window ends the game."
+
+var pack_folder := "res://assets/packs/ritual"
+## Made and seeded when the screen starts, unless one is given.
+var rng: RandomNumberGenerator = null
+
+## The game being played, for reading. null if the pack has mistakes.
+var game: Game = null
+
+var _pack := {}
+var _roll := {}  # the last roll, or {} before the first
+var _visit_events := []  # since the last roll
+var _last_events := []  # of the last action
+## True from an action until the next key goes down.
+var _key_is_used := false
+var _can_go_back := Callable()  # what Esc does, if anything
+
+var _pack_name := UiParts.line("")
+var _marker_label := Label.new()
+var _count_label := Label.new()
+var _left := VBoxContainer.new()
+var _playing := VBoxContainer.new()
+var _roll_area := VBoxContainer.new()
+var _prompt_area := PromptArea.new()
+var _request_area := RequestArea.new()
+var _record_sheet := RecordSheet.new()
+var _end_area: EndArea = null
+
+
+func _ready() -> void:
+	get_window().min_size = SMALLEST_WINDOW
+	# Names and entries are the player's own words, never keys to translate.
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	theme = Theme.new()
+	theme.default_font_size = RecordSheet.TEXT_SIZE
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+
+	get_viewport().gui_focus_changed.connect(_outline_focus, CONNECT_DEFERRED)
+
+	var page := _add_page()
+	var loaded := PackLoader.new().load_pack(pack_folder)
+	if loaded["errors"].is_empty():
+		_pack = loaded["pack"]
+		_build(page)
+		_start()
+	else:
+		_show_mistakes(page, loaded["errors"])
+
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_PREDELETE:
+		return
+	# If the pack has mistakes the areas were never put into the tree.
+	for area: Node in [_pack_name, _marker_label, _count_label, _left, _playing, _roll_area,
+			_prompt_area, _request_area, _record_sheet]:
+		if is_instance_valid(area) and area.get_parent() == null:
+			area.free()
+
+
+# --- Building ---
+
+
+func _add_page() -> VBoxContainer:
+	var background := ColorRect.new()
+	background.color = BACKGROUND
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	background.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(background)
+	var margin := MarginContainer.new()
+	for side: String in ["left", "top", "right", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, MARGIN)
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(margin)
+	# New text has no width yet, so for a moment it is wrapped into a very tall
+	# column. If the window changes size just then, the page grows to fit it and
+	# Godot does not shrink it again, so it is fitted to the window once more.
+	margin.resized.connect(func() -> void:
+		margin.set_anchors_and_offsets_preset.call_deferred(Control.PRESET_FULL_RECT))
+	var page := VBoxContainer.new()
+	margin.add_child(page)
+	return page
+
+
+func _build(page: VBoxContainer) -> void:
+	var top_bar := HBoxContainer.new()
+	top_bar.name = "TopBar"
+	top_bar.add_theme_constant_override("separation", MARGIN * 3)
+	for part: Label in [_pack_name, _marker_label, _count_label]:
+		top_bar.add_child(part)
+	page.add_child(top_bar)
+	page.add_child(HSeparator.new())
+
+	var columns := HBoxContainer.new()
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(columns)
+	_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	columns.add_child(_left)
+	columns.add_child(VSeparator.new())
+	_record_sheet.name = "RecordSheet"
+	_record_sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiParts.scroll_by_keys(_record_sheet)
+	columns.add_child(_record_sheet)
+
+	_playing.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_left.add_child(_playing)
+	_roll_area.name = "RollArea"
+	_roll_area.add_theme_constant_override("separation", 0)
+	_prompt_area.name = "PromptArea"
+	_prompt_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_prompt_area.size_flags_stretch_ratio = PROMPT_SHARE
+	_request_area.name = "RequestArea"
+	_request_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_request_area.size_flags_stretch_ratio = REQUEST_SHARE
+	for part: Control in [
+			_roll_area, HSeparator.new(), _prompt_area, HSeparator.new(), _request_area]:
+		_playing.add_child(part)
+
+	_request_area.roll_pressed.connect(_on_roll)
+	_request_area.age_pressed.connect(_show_age_list)
+	_request_area.age_answered.connect(_on_age_answered)
+	_request_area.answered.connect(_on_answered)
+	_request_area.went_back.connect(_show_request_area)
+	_request_area.end_confirmed.connect(_send)
+
+
+func _show_mistakes(page: VBoxContainer, errors: Array) -> void:
+	page.add_child(UiParts.heading("The prompt pack has mistakes"))
+	var list := ScrollContainer.new()
+	list.name = "PackErrors"
+	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UiParts.scroll_by_keys(list)
+	page.add_child(list)
+	var lines := UiParts.column()
+	list.add_child(lines)
+	for error: Dictionary in errors:
+		lines.add_child(UiParts.line(PackLoader.describe_error(error)))
+	list.grab_focus()
+
+
+# --- Actions ---
+
+
+## Also starts over: a new game from the same pack, with the same generator.
+func _start() -> void:
+	game = Game.new(_pack, rng)
+	_roll = {}
+	_visit_events = []
+	_last_events = []
+	_show_all()
+	_prompt_area.scroll_vertical = 0
+	_record_sheet.scroll_to_top()
+
+
+func _on_roll() -> void:
+	var result := game.roll()
+	if result["error"] == "":
+		_roll = result["roll"]
+		_visit_events = []
+		_prompt_area.scroll_vertical = 0
+	_after(result)
+
+
+func _on_age_answered(answer: String) -> void:
+	if answer == RequestArea.NOBODY:
+		_show_request_area()
+	else:
+		_after(game.declare_dead_of_age(answer))
+
+
+func _on_answered(answer: Variant) -> void:
+	var request := game.request()
+	if request["kind"] == "give_up_container":
+		for option: Dictionary in request["options"]:
+			if option["id"] == answer and option["ends_game"]:
+				_show_end_warning(answer)
+				return
+	_send(answer)
+
+
+func _send(answer: Variant) -> void:
+	_after(game.answer(answer))
+
+
+func _after(result: Dictionary) -> void:
+	if result["error"] != "":
+		_show_refusal(result["error"])
+		return
+	_last_events = result["events"]
+	_visit_events.append_array(_last_events)
+	_show_all()
+
+
+# --- Showing ---
+
+
+func _show_all() -> void:
+	var is_over := game.state() == Game.GAME_OVER
+	var limit: Variant = _pack["prompt_limit"]
+	_pack_name.text = _pack["name"]
+	_marker_label.text = "Prompt %d" % game.marker()
+	_count_label.text = "Answered: %d" % game.count()
+	if limit != null:
+		_count_label.text += " of %d" % limit
+
+	var wizard: Dictionary = _pack["wizard"]
+	var descriptions := {}
+	for character: Dictionary in wizard["characters"]:
+		descriptions[character["id"]] = character.get("description", "")
+	var record: Dictionary = game.summary()["record"] if is_over else game.record()
+	_record_sheet.show_record(record, wizard["concept"], descriptions, is_over)
+
+	if _end_area != null:
+		_left.remove_child(_end_area)
+		_end_area.queue_free()
+		_end_area = null
+	_playing.visible = not is_over
+	if is_over:
+		_show_end()
+	else:
+		_show_roll()
+		_show_prompt()
+		_show_request_area()
+
+
+func _show_end() -> void:
+	_can_go_back = Callable()
+	_request_area.clear()
+	_end_area = EndArea.new(game.summary(), _pack["prompt_limit"])
+	_end_area.name = "EndArea"
+	_end_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_end_area.start_over_pressed.connect(_start)
+	_left.add_child(_end_area)
+	_end_area.controls()[0].grab_focus()
+	_link_tab(_end_area.controls() + ([_record_sheet] as Array[Control]))
+
+
+func _show_roll() -> void:
+	UiParts.clear(_roll_area)
+	var lines: Array[String] = [NO_ROLL]
+	if not _roll.is_empty():
+		lines = Wording.roll_lines(_roll, _pack["wraps"])
+	for line: String in lines:
+		_roll_area.add_child(UiParts.line(line))
+
+
+func _show_prompt() -> void:
+	if _roll.is_empty():
+		_prompt_area.show_start(_pack["wizard"]["concept"])
+		return
+	var entry := _prompt_entry()
+	_prompt_area.show_prompt(
+			Wording.prompt_heading(_roll["prompt"], _roll["entry"]), entry["text"],
+			Wording.step_rows(entry["steps"], _visit_events, game.request()))
+
+
+func _show_request_area() -> void:
+	_can_go_back = Callable()
+	var record := game.record()
+	var happened := Wording.event_lines(_last_events, record)
+	var request := game.request()
+	if request.is_empty():
+		_request_area.show_ready(happened, not game.can_die_of_age().is_empty(),
+				NOT_SAVED if _roll.is_empty() else "")
+	else:
+		# The closing entry has step 0 and is not written in the pack.
+		var outer := {}
+		if request["step"] > 0:
+			outer = _prompt_entry()["steps"][request["step"] - 1]
+		_request_area.show_request(happened, request, Wording.request_words(request, outer, record))
+	_link_request_area()
+
+
+func _show_age_list() -> void:
+	var may_die := game.can_die_of_age()
+	var record := game.record()
+	_request_area.show_age_list(Wording.event_lines(_last_events, record),
+			record["traits"].filter(func(item: Dictionary) -> bool: return item["id"] in may_die))
+	_can_go_back = _show_request_area
+	_link_request_area()
+
+
+func _show_end_warning(container_id: String) -> void:
+	for container: Dictionary in game.record()["containers"]:
+		if container["id"] == container_id:
+			_request_area.show_end_warning(container["name"], container_id)
+	_can_go_back = _show_request_area
+	_link_request_area()
+
+
+func _show_refusal(error: String) -> void:
+	var kind: String = game.request().get("kind", "")
+	var can_be_mended := error in ["empty_text", "text_too_long", "empty_name", "name_too_long"] \
+			or (error == "bad_value" and kind in ["create_trait", "create_character"])
+	if not can_be_mended:
+		_show_all()
+	if game.state() != Game.GAME_OVER:
+		_request_area.show_error(Wording.refusal_line(error, kind))
+	_scroll_later()
+
+
+## The current prompt entry as written in the pack.
+func _prompt_entry() -> Dictionary:
+	var prompt: Dictionary = _pack["prompts"][_roll["prompt"] - Movement.FIRST_PROMPT]
+	return prompt["entries"][_roll["entry"] - 1]
+
+
+# --- Focus, keys and scrolling ---
+
+
+func _link_request_area() -> void:
+	_link_tab(_request_area.controls() + ([_prompt_area, _record_sheet] as Array[Control]))
+	_scroll_later()
+
+
+## Godot hides the outline of a control that was given the focus with the mouse.
+func _outline_focus(control: Control) -> void:
+	if is_instance_valid(control) and control.has_focus() and not control.has_focus(true):
+		control.grab_focus()
+
+
+func _link_tab(controls: Array[Control]) -> void:
+	_key_is_used = true
+	UiParts.link_tab(controls)
+
+
+## Sizes are settled on the next frame, and only then can anything be scrolled to.
+func _scroll_later() -> void:
+	if not get_tree().process_frame.is_connected(_scroll):
+		get_tree().process_frame.connect(_scroll, CONNECT_ONE_SHOT)
+
+
+func _scroll() -> void:
+	_prompt_area.scroll_to_now()
+	_request_area.scroll_to_error()
+
+
+## One key press gives at most one answer: the repeats of a key that has done
+## something never reach the controls that are shown next.
+func _input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed:
+		return
+	if not event.echo:
+		_key_is_used = false
+	elif _key_is_used:
+		get_viewport().set_input_as_handled()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _can_go_back.is_valid() and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_can_go_back.call()

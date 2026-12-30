@@ -274,7 +274,10 @@ static func ritual_wizard() -> Dictionary:
 
 
 ## A pack of one prompt that wraps. entries holds a list of steps for each entry.
+## It has no creation data, whatever pack was written before it.
 static func one_prompt(entries: Array, wizard: Dictionary = {}, limit: Variant = null) -> String:
+	if FileAccess.file_exists(PACKS.path_join("creation.json")):
+		DirAccess.remove_absolute(PACKS.path_join("creation.json"))
 	return write_pack({
 		"pack.json": {"name": "One Prompt", "wraps": true, "prompt_limit": limit},
 		"prompts.json": {"prompts": [{"number": 1, "entries": entries.map(

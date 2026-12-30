@@ -4,8 +4,7 @@ extends RefCounted
 ## to a game is in test_start_screen_continue.gd, an old game that cannot be put aside
 ## in test_start_screen_aside.gd, and a saved game that has changed in
 ## test_start_screen_aside_changed.gd.
-##
-## Left for later orders: NewWizardButton in 40, 43 and 45, and what follows it in 92.
+## What follows NewWizardButton is in test_start_screen_new_wizard.gd.
 
 const Shared := preload("res://tests/test_play_screen.gd")
 const Files := preload("res://tests/test_save_files.gd")
@@ -106,11 +105,12 @@ static func text_of(p: Shared.Play, node_name: String) -> String:
 
 func test_case_40_an_empty_folder() -> String:
 	var p := start()
-	p.eq("screen", shown(p), ["StartHeading", "ReadyMadeButton"])
-	p.eq("texts", p.lines("StartScreen"), ["Thousand Year Ritual", "Play the ready-made wizard"])
+	p.eq("screen", shown(p), ["StartHeading", "NewWizardButton", "ReadyMadeButton"])
+	p.eq("texts", p.lines("StartScreen"),
+			["Thousand Year Ritual", "Make a new wizard", "Play the ready-made wizard"])
 	for node_name: String in ["ContinueButton", "TopBar", "RecordSheet", "CreationScreen"]:
 		p.eq(node_name, p.node(node_name), null)
-	p.eq("focus", p.focus(), p.node("ReadyMadeButton"))
+	p.eq("focus", p.focus(), p.node("NewWizardButton"))
 	p.eq("game and creation", [p.screen.game, p.screen.creation], [null, null])
 	p.eq("files", p.disk.files(), {})
 	return p.finish()
@@ -128,7 +128,8 @@ func test_case_41_the_ready_made_wizard() -> String:
 	p.eq("files", p.disk.files().keys(), ["game.sav"])
 	p.eq("limits", p.screen.game.limits(), SavedGame.new_limits())
 	p = p.reopen()
-	p.eq("screen", shown(p), ["StartHeading", "ContinueButton", "ContinueLine", "ReadyMadeButton"])
+	p.eq("screen", shown(p),
+			["StartHeading", "ContinueButton", "ContinueLine", "NewWizardButton", "ReadyMadeButton"])
 	p.eq("focus", p.focus(), p.node("ContinueButton"))
 	p.eq("button", text_of(p, "ContinueButton"), "Continue")
 	p.eq("line", text_of(p, "ContinueLine"),
@@ -142,13 +143,7 @@ func test_case_42_the_line_under_continue_in_creation() -> String:
 		var p := start(creation_saved_at(row[0]))
 		p.eq("line", text_of(p, "ContinueLine"), row[1])
 		p.eq("focus", p.focus(), p.node("ContinueButton"))
-		# This version cannot go on with it.
 		var before := p.disk.files()
-		var screen := p.everything()
-		p.press("ContinueButton")
-		p.eq("screen after Continue", p.everything(), screen)
-		p.eq("focus after Continue", p.focus(), p.node("ContinueButton"))
-		p.eq("files after Continue", p.disk.files(), before)
 		p.eq("game and creation", [p.screen.game, p.screen.creation], [null, null])
 		p.press("ReadyMadeButton")
 		p.eq("question", text_of(p, "QuestionText"), "The wizard you are making will be put aside,"
@@ -222,7 +217,7 @@ func test_the_pack_is_read_each_time() -> String:
 	p.eq("with a mistake", shown(p), ["PackErrorsHeading", "PackErrors"])
 	ritual_copy()
 	p.node("StartScreen").open()
-	p.eq("mended", shown(p), ["StartHeading", "ReadyMadeButton"])
+	p.eq("mended", shown(p), ["StartHeading", "NewWizardButton", "ReadyMadeButton"])
 	return p.finish()
 
 
@@ -268,7 +263,8 @@ func test_case_45_files_that_cannot_be_opened() -> String:
 			saves.refuses_reading = result == "cannot_open"
 			var p := start(disk, folder, saves)
 			var problem_part := ["SaveProblem", "SavePath", "SaveAdvice"]
-			p.eq("screen", shown(p), ["StartHeading"] + problem_part + ["ReadyMadeButton"] \
+			p.eq("screen", shown(p),
+					["StartHeading"] + problem_part + ["NewWizardButton", "ReadyMadeButton"] \
 					if folder == RITUAL else problem_part + ["PackErrorsHeading", "PackErrors"])
 			p.eq("problem", text_of(p, "SaveProblem"),
 					"Your saved game cannot be opened: " + lines[result])
@@ -277,7 +273,7 @@ func test_case_45_files_that_cannot_be_opened() -> String:
 			p.eq("advice", text_of(p, "SaveAdvice"), "You can still start another game."
 					+ " This file is then kept under another name.")
 			p.eq("focus", p.focus(),
-					p.node("ReadyMadeButton" if folder == RITUAL else "PackErrors"))
+					p.node("NewWizardButton" if folder == RITUAL else "PackErrors"))
 			p.eq("files", disk.files(), before)
 			var problem := p.finish()
 			if problem != "":
@@ -350,32 +346,37 @@ func test_case_48_putting_the_old_game_aside() -> String:
 # --- Keyboard ---
 
 
-## Case 55, for the controls there are now.
 func test_case_55_keyboard() -> String:
 	var problem := ""
+	# The saved game, what is changed in a copy of the real pack, and the buttons.
 	for state: Array in [
-		[null, RITUAL, ["ReadyMadeButton"]],
-		[game_saved(), RITUAL, ["ContinueButton", "ReadyMadeButton"]],
-		[game_saved(), broken_ritual(), ["ContinueButton", "PackErrors"]],
+		[null, {}, ["NewWizardButton", "ReadyMadeButton"]],
+		[null, {"creation.json": null}, ["ReadyMadeButton"]],
+		[game_saved(), {}, ["ContinueButton", "NewWizardButton", "ReadyMadeButton"]],
+		[creation_saved_at("character_3"), {},
+			["ContinueButton", "NewWizardButton", "ReadyMadeButton"]],
+		[game_saved(), {"prompts.json": {"prompts": "none"}}, ["ContinueButton", "PackErrors"]],
 	]:
 		var disk: Shared.Folder = state[0] if state[0] != null else Shared.Folder.new()
 		var saves := Refusing.new(disk.path, SaveCheck.fits)
 		saves.refuses_renaming = true
-		var p := start(disk, state[1], saves)
+		var p := start(disk, ritual_copy(state[1]), saves)
 		_tab_round(p, state[2])
 		var before := p.everything()
 		p.key(KEY_ESCAPE)
 		p.eq("screen after Esc", p.everything(), before)
 		p.eq("focus after Esc", p.focus(), p.node(state[2][0]))
-		if p.node("ContinueButton") != null and p.node("ReadyMadeButton") != null:
-			_up_and_down(p, "ContinueButton", "ReadyMadeButton")
-			p.press("ReadyMadeButton")
-			_tab_round(p, ["GoBackButton", "PutAsideButton"])
-			_up_and_down(p, "GoBackButton", "PutAsideButton")
-			p.press("PutAsideButton")
-			p.eq("not put aside", shown(p), ["AsideFailed"])
-			_tab_round(p, ["GoBackButton", "StartUnsavedButton"])
-			_up_and_down(p, "GoBackButton", "StartUnsavedButton")
+		_up_and_down(p, state[2].filter(func(named: String) -> bool: return named != "PackErrors"))
+		if state[2].size() == 3:
+			for button: String in ["NewWizardButton", "ReadyMadeButton"]:
+				p.press(button)
+				_tab_round(p, ["GoBackButton", "PutAsideButton"])
+				_up_and_down(p, ["GoBackButton", "PutAsideButton"])
+				p.press("PutAsideButton")
+				p.eq("not put aside", shown(p), ["AsideFailed"])
+				_tab_round(p, ["GoBackButton", "StartUnsavedButton"])
+				_up_and_down(p, ["GoBackButton", "StartUnsavedButton"])
+				p.press("GoBackButton")
 		problem += p.finish()
 	return problem
 
@@ -388,10 +389,14 @@ func _tab_round(p: Shared.Play, names: Array) -> void:
 		p.eq("round again", p.focus(), p.node(names[0]))
 
 
-func _up_and_down(p: Shared.Play, first: String, last: String) -> void:
-	for step: Array in [[KEY_UP, first], [KEY_DOWN, last], [KEY_DOWN, last], [KEY_UP, first]]:
-		p.key(step[0])
-		p.eq("after an arrow", p.focus(), p.node(step[1]))
+## From the first of these buttons to the last and back. They stop at the ends.
+func _up_and_down(p: Shared.Play, names: Array) -> void:
+	for i: int in range(1, names.size() + 1):
+		p.key(KEY_DOWN)
+		p.eq("after Down", p.focus(), p.node(names[mini(i, names.size() - 1)]))
+	for i: int in range(names.size() - 2, -2, -1):
+		p.key(KEY_UP)
+		p.eq("after Up", p.focus(), p.node(names[maxi(i, 0)]))
 
 
 func test_one_key_press_presses_one_button() -> String:
@@ -426,7 +431,7 @@ static func _bytes_below(path: String) -> Variant:
 
 func test_case_91_no_save_folder() -> String:
 	var before: Variant = _bytes_below(OWNERS_FOLDER)
-	for start_with: String in ["", "ready_made"]:
+	for start_with: String in ["", "ready_made", "new_wizard"]:
 		var screen: Control = load(SCENE).instantiate()
 		screen.start_with = start_with
 		Shared.Play.root().add_child(screen)
@@ -451,9 +456,17 @@ func test_case_92_straight_to_a_new_game() -> String:
 	p.eq("ready_made", p.everything(), want)
 	p.eq("saved", p.disk.files().keys(), ["game.sav"])
 	problem += p.finish()
-	# There is no such button yet, so nothing is pressed.
+	pressed = start()
+	pressed.press("NewWizardButton")
+	want = pressed.everything()
+	problem += pressed.finish()
 	p = Shared.Play.new(RITUAL, 1, "new_wizard")
-	p.eq("new_wizard", shown(p), ["StartHeading", "ReadyMadeButton"])
+	p.eq("new_wizard", p.everything(), want)
+	p.eq("the first question", text_of(p, "QuestionHeading"), "What is your wizard's name?")
+	p.eq("creation saved", p.disk.files().keys(), ["game.sav"])
+	problem += p.finish()
+	p = Shared.Play.new(ritual_copy({"creation.json": null}), 1, "new_wizard")
+	p.eq("no such button, so nothing is pressed", shown(p), ["StartHeading", "ReadyMadeButton"])
 	p.eq("nothing saved", p.disk.files(), {})
 	return problem + p.finish()
 
@@ -461,11 +474,14 @@ func test_case_92_straight_to_a_new_game() -> String:
 func test_case_93_nothing_is_gone_round() -> String:
 	var disk := game_saved()
 	var before := disk.files()
-	var p := Shared.Play.new(RITUAL, 1, "ready_made", disk)
-	p.eq("asked", shown(p), ["StartQuestion"])
-	p.eq("focus", p.focus(), p.node("GoBackButton"))
-	p.eq("files", disk.files(), before)
-	var problem := p.finish()
+	var problem := ""
+	var p: Shared.Play
+	for start_with: String in ["ready_made", "new_wizard"]:
+		p = Shared.Play.new(RITUAL, 1, start_with, disk)
+		p.eq("asked", shown(p), ["StartQuestion"])
+		p.eq("focus", p.focus(), p.node("GoBackButton"))
+		p.eq("files", disk.files(), before)
+		problem += p.finish()
 	p = Shared.Play.new(broken_ritual())
 	p.eq("mistakes", shown(p), ["PackErrorsHeading", "PackErrors"])
 	p.eq("nothing saved", p.disk.files(), {})
@@ -481,8 +497,9 @@ func test_the_owners_folder_stands_in_one_place() -> String:
 		if file.ends_with(".gd"):
 			var code := FileAccess.get_file_as_string("res://scripts/ui/" + file)
 			found += code.count("user://")
-			if "NOT_SAVED" in code or "does not save" in code:
-				return "%s still says that it does not save" % file
+			for word: String in ["NOT_SAVED", "does not save", "This version", "Balance"]:
+				if word in code:
+					return "%s holds \"%s\"" % [file, word]
 	return "" if found == 1 else "user:// is there %d times" % found
 
 

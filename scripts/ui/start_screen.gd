@@ -15,8 +15,9 @@ extends VBoxContainer
 
 ## "Continue". saved is the data of the saved game, for SavedGame.go_on().
 signal continued(saved: Dictionary)
-## A new game with the ready-made wizard of this pack. The save rules know what to do
-## with the old one.
+## A new game with this pack: with a wizard to be made, or with the ready-made one. The
+## save rules know what to do with the old game.
+signal new_wizard_chosen(pack: Dictionary)
 signal ready_made_chosen(pack: Dictionary)
 
 const COLUMN_WIDTH := 700
@@ -31,6 +32,7 @@ var _pack_folder: String
 var _seen := {}  # what SaveFiles.look() returned when the start screen was last shown
 var _pack := {}
 var _is_asking := false  # one of the two questions is shown
+var _chosen := Signal()  # of the new game that was asked for last
 
 
 func _init(saves: SaveFiles, save_folder: String, pack_folder: String) -> void:
@@ -63,10 +65,6 @@ func press(start_with: String) -> void:
 
 
 func _on_continue() -> void:
-	# This version cannot make a wizard yet, so there is nothing to go on with.
-	if _seen["data"]["phase"] == SavedGame.CREATION:
-		_go_back()
-		return
 	var opened := _saves.continue_game(_seen["sha256"])
 	if opened["error"] == "":
 		continued.emit(opened["data"])
@@ -74,7 +72,9 @@ func _on_continue() -> void:
 		_show_changed()
 
 
-func _on_ready_made() -> void:
+## Either button for a new game. chosen is the signal to send once it can start.
+func _on_new_game(chosen: Signal) -> void:
+	_chosen = chosen
 	if not _saves.is_still(_seen["sha256"]):
 		_show_changed()
 	elif _seen["result"] == "no_save":
@@ -87,7 +87,7 @@ func _on_ready_made() -> void:
 func _put_aside_and_start() -> void:
 	match _saves.set_aside(_seen["sha256"])["error"]:
 		"":
-			ready_made_chosen.emit(_pack)
+			_chosen.emit(_pack)
 		"set_aside_failed":
 			_say_aside_failed()
 		_:
@@ -97,7 +97,7 @@ func _put_aside_and_start() -> void:
 func _start_unsaved() -> void:
 	if _saves.is_still(_seen["sha256"]):
 		_saves.start_without_saving(_seen["sha256"])
-		ready_made_chosen.emit(_pack)
+		_chosen.emit(_pack)
 	else:
 		_show_changed()
 
@@ -149,8 +149,11 @@ func _show(now: Dictionary, has_changed: bool) -> void:
 					ProjectSettings.globalize_path(_seen["path"]), OS.get_name())))
 			_add(self, "SaveAdvice", UiParts.line(StartWording.PROBLEM_ADVICE))
 	if errors.is_empty():
-		buttons.append(_add(self, "ReadyMadeButton",
-				UiParts.button(StartWording.READY_MADE, _on_ready_made)))
+		if _pack["creation"] != null:
+			buttons.append(_add(self, "NewWizardButton", UiParts.button(
+					StartWording.NEW_WIZARD, _on_new_game.bind(new_wizard_chosen))))
+		buttons.append(_add(self, "ReadyMadeButton", UiParts.button(
+				StartWording.READY_MADE, _on_new_game.bind(ready_made_chosen))))
 	UiParts.link_arrows(buttons)
 
 	var controls := buttons.duplicate()

@@ -34,8 +34,12 @@ func _pack(with_mistakes: bool) -> String:
 		for i in 40:
 			steps.append({"kind": "W".repeat(LONG)})
 	var folder := Shared.one_prompt([steps])
-	Shared.write_pack({"pack.json":
-			{"name": "W".repeat(LONG), "wraps": true, "prompt_limit": null}})
+	# With creation data all the buttons are there.
+	Shared.write_pack({
+		"pack.json": {"name": "W".repeat(LONG), "wraps": true, "prompt_limit": null},
+		"creation.json": JSON.parse_string(
+				FileAccess.get_file_as_string(Shared.RITUAL + "/creation.json")),
+	})
 	return folder
 
 
@@ -101,6 +105,7 @@ func test_every_state_at_both_sizes() -> String:
 			var p := Start.start(disk, _pack(with_mistakes))
 			var when := "with the save %s, mistakes: %s" % [save, with_mistakes]
 			p.eq("ContinueButton " + when, p.node("ContinueButton") != null, save == "ready")
+			p.eq("NewWizardButton " + when, p.node("NewWizardButton") != null, not with_mistakes)
 			p.eq("SavePath " + when, p.node("SavePath") != null, save == "damaged")
 			p.eq("PackErrors " + when, p.node("PackErrors") != null, with_mistakes)
 			await _measure(p, when)
@@ -138,6 +143,7 @@ func test_changed_line_at_both_sizes() -> String:
 			var when := "changed to %s, mistakes: %s" % [save, with_mistakes]
 			p.eq("ChangedLine " + when, p.node("ChangedLine") != null, true)
 			p.eq("ContinueButton " + when, p.node("ContinueButton") != null, save == "ready")
+			p.eq("NewWizardButton " + when, p.node("NewWizardButton") != null, not with_mistakes)
 			p.eq("SavePath " + when, p.node("SavePath") != null, save == "damaged")
 			p.eq("PackErrors " + when, p.node("PackErrors") != null, with_mistakes)
 			await _measure(p, when)

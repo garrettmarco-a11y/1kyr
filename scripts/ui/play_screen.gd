@@ -1,13 +1,14 @@
 extends Control
 ## The project's main scene. It shows one screen at a time: the start screen, made by
-## start_screen.gd, or the screen of play, also at the end, which is made here. That
-## one shows the state, the open request and the record of the rules, sends back the
-## player's answers, saves after each one that was accepted, and then reads everything
-## again. It decides no rule. hub/specs/play-screen.md; saving is in save-and-resume.md.
+## start_screen.gd, that of creation, made by creation_screen.gd, or the screen of play,
+## also at the end, which is made here. That one shows the state, the open request and
+## the record of the rules, sends back the player's answers, saves after each one that
+## was accepted, and then reads everything again. Creation is saved here in the same
+## way. No rule is decided. hub/specs/play-screen.md; saving is in save-and-resume.md.
 ##
 ## Every screen but the start screen stands in one frame: TopBar, under it SaveLine
 ## while the last save has failed, and below them the screen itself. To put another
-## screen there, such as that of creation:
+## screen there, as _open_creation() does:
 ##   _show_top_bar(pack_name, places)  places maps the name of a node to its text, from
 ##                left to right: {"QuestionNumber": "Question 5 of 17"} for a question.
 ##                Call it again whenever a text changes
@@ -64,15 +65,16 @@ var saves: SaveFiles = null
 var start_with := ""
 
 ## For reading: the game being played and the wizard being made. Each is null while
-## there is none. This version makes no wizards yet.
+## there is none.
 var game: Game = null
 var creation: Creation = null
-## For reading: why the last save of the game being played failed, save_failed or
+## For reading: why the last save of that game or creation failed, save_failed or
 ## save_changed; "" if it worked, or none has been tried since "Continue". SaveLine is
 ## there exactly while this is not "".
 var save_error := ""
 
-var _pack := {}
+var _pack := {}  # of the game or the creation
+var _limits := {}  # of the creation, for the game that it begins
 var _roll := {}  # the last roll, or {} before the first
 var _visit_events := []  # since the last roll
 var _last_events := []  # of the last action
@@ -213,10 +215,12 @@ func _build_play() -> void:
 ## Reads the pack and the save folder again. Writes nothing.
 func _show_start_screen() -> StartScreen:
 	game = null
+	creation = null
 	_can_go_back = Callable()
 	var start := StartScreen.new(saves, save_folder, pack_folder)
 	start.name = "StartScreen"
 	start.continued.connect(_go_on)
+	start.new_wizard_chosen.connect(_start_new_wizard)
 	start.ready_made_chosen.connect(_start_ready_made)
 	_show_only(_page, start)
 	return start
@@ -264,16 +268,68 @@ func _show_save_line() -> void:
 
 
 func _start_ready_made(pack: Dictionary) -> void:
-	var new_game := Game.new(pack, rng, {}, [], SavedGame.new_limits())
+	_start_game(Game.new(pack, rng, {}, [], SavedGame.new_limits()), pack)
+
+
+## A game before its first roll, saved and then shown.
+func _start_game(new_game: Game, pack: Dictionary) -> void:
 	_save(SavedGame.of_game(pack, new_game, rng,
 			{"roll": {}, "visit_events": [], "last_events": []}))
 	_open_game(new_game, pack, {})
 
 
-## "Continue". saved is the data of a game, never of a wizard being made.
+## "Continue". saved is the data of a game or of a wizard being made.
 func _go_on(saved: Dictionary) -> void:
 	var opened := SavedGame.go_on(saved, rng)
-	show_game(opened["game"], opened["pack"], opened["screen"])
+	if opened["phase"] == SavedGame.GAME:
+		show_game(opened["game"], opened["pack"], opened["screen"])
+		return
+	save_error = ""
+	_show_save_line()
+	_hold_creation(opened["creation"], opened["pack"], opened["limits"])
+	_open_creation(opened["screen"]["reread_entries"])
+
+
+# --- Creation ---
+
+
+func _start_new_wizard(pack: Dictionary) -> void:
+	var limits := SavedGame.new_limits()
+	_hold_creation(Creation.new(pack["creation"], limits), pack, limits)
+	_save_creation(false)
+	_open_creation(false)
+
+
+func _hold_creation(new_creation: Creation, pack: Dictionary, limits: Dictionary) -> void:
+	creation = new_creation
+	_pack = pack
+	_limits = limits
+
+
+## Shows the question that is open. The signals about an answer and about another
+## question come before the screen shows the result, so it is saved then.
+func _open_creation(reread_entries: bool) -> void:
+	var screen := CreationScreen.new(creation, _limits, reread_entries)
+	var save := func(_told: Variant) -> void: _save_creation(screen.reread_entries)
+	screen.answer_accepted.connect(save)
+	screen.question_opened.connect(save)
+	screen.question_shown.connect(_show_question_number)
+	screen.begun.connect(_on_begun)
+	_show_in_frame(screen)
+
+
+## number_text is "" at the look over, which has no number.
+func _show_question_number(number_text: String) -> void:
+	_show_top_bar(_pack["name"], {"QuestionNumber": number_text} if number_text != "" else {})
+
+
+func _save_creation(reread_entries: bool) -> void:
+	_save(SavedGame.of_creation(_pack, _limits, creation, rng, {"reread_entries": reread_entries}))
+
+
+## "Begin" was accepted.
+func _on_begun(result: Dictionary) -> void:
+	_start_game(Game.new(_pack, rng, result["wizard"], result["history"], _limits), _pack)
 
 
 # --- Actions ---
@@ -288,6 +344,7 @@ func show_game(new_game: Game, pack: Dictionary, screen_data: Dictionary = {}) -
 
 func _open_game(new_game: Game, pack: Dictionary, screen_data: Dictionary) -> void:
 	game = new_game
+	creation = null
 	_pack = pack
 	_roll = screen_data.get("roll", {})
 	# _after() adds to this list, and the caller's must stay as it is.
@@ -514,7 +571,8 @@ func _link_request_area() -> void:
 	_scroll_later()
 
 
-## Godot hides the outline of a control that was given the focus with the mouse.
+## Godot hides the outline of a control that was given the focus with the mouse, and
+## that of the control that had it already when it is clicked.
 func _outline_focus(control: Control) -> void:
 	if is_instance_valid(control) and control.has_focus() and not control.has_focus(true):
 		control.grab_focus()
@@ -542,6 +600,9 @@ func _scroll() -> void:
 ## One key press gives at most one answer: the repeats of a key that has done
 ## something never reach the controls that are shown next.
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		# Once the click has done its work. No signal tells of the focus if it stays.
+		(func() -> void: _outline_focus(get_viewport().gui_get_focus_owner())).call_deferred()
 	if not event is InputEventKey or not event.pressed:
 		return
 	if not event.echo:

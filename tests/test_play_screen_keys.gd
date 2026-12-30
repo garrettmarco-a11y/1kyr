@@ -289,7 +289,8 @@ func test_a_click_answers_once() -> String:
 func test_the_focus_is_outlined_after_a_click_too() -> String:
 	var p := Shared.rolled([{"kind": "gain_resource"}])
 	await _resize(p)
-	for part: String in ["StationaryBox", "PromptArea", "RecordSheet", "SendButton"]:
+	# NameBox has the focus already.
+	for part: String in ["NameBox", "StationaryBox", "PromptArea", "RecordSheet", "SendButton"]:
 		_click(p.node(part))
 		await p.frame()
 		p.eq("focus on " + part, p.focus(), p.node(part))

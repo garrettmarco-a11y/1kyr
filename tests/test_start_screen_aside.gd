@@ -2,8 +2,7 @@ extends RefCounted
 ## An old game that cannot be put aside: AsideFailed and "Start without saving". Case
 ## numbers are those of hub/specs/play-screen.md, section 13.2; numbers in brackets those
 ## of save-and-resume.md, section 12.
-##
-## Left for a later order: what case 51 says about SaveLine.
+## With a new wizard it is in test_start_screen_new_wizard.gd.
 
 const Shared := preload("res://tests/test_play_screen.gd")
 const Start := preload("res://tests/test_start_screen.gd")

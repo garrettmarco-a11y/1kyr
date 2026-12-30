@@ -1,19 +1,21 @@
 extends Control
-## The one screen of the game, and the project's main scene. It shows the state,
-## the open request and the record of the rules, sends back the player's answers,
-## and after each one reads everything again. It decides no rule.
-## hub/specs/play-screen.md.
+## The project's main scene. It shows one screen at a time: the start screen, made by
+## start_screen.gd, or the screen of play, also at the end, which is made here. That
+## one shows the state, the open request and the record of the rules, sends back the
+## player's answers, saves after each one that was accepted, and then reads everything
+## again. It decides no rule. hub/specs/play-screen.md; saving is in save-and-resume.md.
 ##
-## Before the screen enters the tree, pack_folder and rng may be given other
-## values. It then loads the pack and starts a new game with the ready-made wizard.
+## Before the scene enters the tree, a test gives it a save_folder of its own, and may
+## give it the other properties below (section 20). Without a save folder only the
+## scene the program was started with goes on, with the owner's folder.
 ##
 ## show_game(new_game, pack, screen_data) shows any other game in place of the one
-## on the screen, and play goes on with it. Call it once the screen is in the tree
-## and its own pack has loaded.
+## on the screen, and play goes on with it. Call it once the scene is in the tree. It
+## saves nothing: the next accepted action does.
 ##   new_game     a Game made by the caller, with any wizard, starting lines and
-##                limits, or by Game.from_data(). Give it this screen's rng, so
+##                limits, or by Game.from_data(). Give it this scene's rng, so
 ##                that one generator serves every game of the run
-##   pack         the pack the Game was made from. "Start over" uses it too
+##   pack         the pack the Game was made from
 ##   screen_data  {} for a game before its first roll. For a later one it holds what
 ##                the rules do not keep, as in save-and-resume.md, 2.8:
 ##                  "roll"          the result of the last roll
@@ -36,14 +38,24 @@ const REQUEST_SHARE := 55
 const BACKGROUND := Color(0.22, 0.22, 0.25)
 
 const NO_ROLL := "No roll yet. You start on prompt 1."
-const NOT_SAVED := "This version does not save. Closing the window ends the game."
+const NO_SAVE_FOLDER := "No save folder was given."
 
 var pack_folder := "res://assets/packs/ritual"
-## Made and seeded when the screen starts, unless one is given.
+## Made and seeded when the scene starts, unless one is given.
 var rng: RandomNumberGenerator = null
+var save_folder := ""
+## The save rules for save_folder. Made from it, unless one is given.
+var saves: SaveFiles = null
+## "ready_made" or "new_wizard" presses that button of the start screen at once.
+var start_with := ""
 
-## The game being played, for reading. null if the pack has mistakes.
+## For reading: the game being played and the wizard being made. Each is null while
+## there is none. This version makes no wizards yet.
 var game: Game = null
+var creation: Creation = null
+## For reading: why the last save of the game being played failed, save_failed or
+## save_changed; "" if it worked, or none has been tried since "Continue".
+var save_error := ""
 
 var _pack := {}
 var _roll := {}  # the last roll, or {} before the first
@@ -53,6 +65,10 @@ var _last_events := []  # of the last action
 var _key_is_used := false
 var _can_go_back := Callable()  # what Esc does, if anything
 
+## Holds the screen that is shown: the start screen or _play.
+var _page := VBoxContainer.new()
+## The screen of play. It is kept while the start screen is shown, outside the tree.
+var _play := VBoxContainer.new()
 var _pack_name := UiParts.line("")
 var _marker_label := Label.new()
 var _count_label := Label.new()
@@ -65,6 +81,10 @@ var _record_sheet := RecordSheet.new()
 var _end_area: EndArea = null
 
 
+func _init() -> void:
+	_build()
+
+
 func _ready() -> void:
 	get_window().min_size = SMALLEST_WINDOW
 	# Names and entries are the player's own words, never keys to translate.
@@ -74,33 +94,29 @@ func _ready() -> void:
 	if rng == null:
 		rng = RandomNumberGenerator.new()
 		rng.randomize()
-
 	get_viewport().gui_focus_changed.connect(_outline_focus, CONNECT_DEFERRED)
 
-	var page := _add_page()
-	var loaded := PackLoader.new().load_pack(pack_folder)
-	if loaded["errors"].is_empty():
-		_pack = loaded["pack"]
-		_build(page)
-		_start()
-	else:
-		_show_mistakes(page, loaded["errors"])
+	if save_folder == "" and get_tree().current_scene == self:
+		save_folder = "user://saves"
+	if save_folder == "":
+		var line := UiParts.line(NO_SAVE_FOLDER)
+		line.name = "NoSaveFolder"
+		_page.add_child(line)
+		return
+	if saves == null:
+		saves = SaveFiles.new(save_folder, SaveCheck.fits)
+	_show_start_screen().press(start_with)
 
 
 func _notification(what: int) -> void:
-	if what != NOTIFICATION_PREDELETE:
-		return
-	# If the pack has mistakes the areas were never put into the tree.
-	for area: Node in [_pack_name, _marker_label, _count_label, _left, _playing, _roll_area,
-			_prompt_area, _request_area, _record_sheet]:
-		if is_instance_valid(area) and area.get_parent() == null:
-			area.free()
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(_play) and _play.get_parent() == null:
+		_play.free()
 
 
 # --- Building ---
 
 
-func _add_page() -> VBoxContainer:
+func _build() -> void:
 	var background := ColorRect.new()
 	background.color = BACKGROUND
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -116,23 +132,23 @@ func _add_page() -> VBoxContainer:
 	# Godot does not shrink it again, so it is fitted to the window once more.
 	margin.resized.connect(func() -> void:
 		margin.set_anchors_and_offsets_preset.call_deferred(Control.PRESET_FULL_RECT))
-	var page := VBoxContainer.new()
-	margin.add_child(page)
-	return page
+	margin.add_child(_page)
+	_build_play()
 
 
-func _build(page: VBoxContainer) -> void:
+func _build_play() -> void:
+	_play.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var top_bar := HBoxContainer.new()
 	top_bar.name = "TopBar"
 	top_bar.add_theme_constant_override("separation", MARGIN * 3)
 	for part: Label in [_pack_name, _marker_label, _count_label]:
 		top_bar.add_child(part)
-	page.add_child(top_bar)
-	page.add_child(HSeparator.new())
+	_play.add_child(top_bar)
+	_play.add_child(HSeparator.new())
 
 	var columns := HBoxContainer.new()
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	page.add_child(columns)
+	_play.add_child(columns)
 	_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(_left)
 	columns.add_child(VSeparator.new())
@@ -163,26 +179,46 @@ func _build(page: VBoxContainer) -> void:
 	_request_area.end_confirmed.connect(_send)
 
 
-func _show_mistakes(page: VBoxContainer, errors: Array) -> void:
-	page.add_child(UiParts.heading("The prompt pack has mistakes"))
-	var list := ScrollContainer.new()
-	list.name = "PackErrors"
-	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	UiParts.scroll_by_keys(list)
-	page.add_child(list)
-	var lines := UiParts.column()
-	list.add_child(lines)
-	for error: Dictionary in errors:
-		lines.add_child(UiParts.line(PackLoader.describe_error(error)))
-	list.grab_focus()
+# --- The screens ---
+
+
+## Reads the pack and the save folder again. Writes nothing.
+func _show_start_screen() -> StartScreen:
+	game = null
+	_can_go_back = Callable()
+	var start := StartScreen.new(saves, save_folder, pack_folder)
+	start.name = "StartScreen"
+	start.continued.connect(_go_on)
+	start.ready_made_chosen.connect(_start_ready_made)
+	_show_only(start)
+	return start
+
+
+## Exactly one screen is in the tree.
+func _show_only(screen: Control) -> void:
+	for other: Node in _page.get_children():
+		if other != screen:
+			_page.remove_child(other)
+			if other != _play:
+				other.queue_free()
+	if screen.get_parent() == null:
+		_page.add_child(screen)
+
+
+func _start_ready_made(pack: Dictionary) -> void:
+	var new_game := Game.new(pack, rng, {}, [], SavedGame.new_limits())
+	_save(pack, new_game, {"roll": {}, "visit_events": [], "last_events": []})
+	show_game(new_game, pack)
+
+
+## "Continue". saved is the data of a game, never of a wizard being made.
+func _go_on(saved: Dictionary) -> void:
+	var opened := SavedGame.go_on(saved, rng)
+	save_error = ""
+	show_game(opened["game"], opened["pack"], opened["screen"])
 
 
 # --- Actions ---
-
-
-## Also starts over: a new game from the same pack, with the same generator.
-func _start() -> void:
-	show_game(Game.new(_pack, rng), _pack)
 
 
 ## Shows a game and goes on with it. See the top of this file.
@@ -193,6 +229,7 @@ func show_game(new_game: Game, pack: Dictionary, screen_data: Dictionary = {}) -
 	# _after() adds to this list, and the caller's must stay as it is.
 	_visit_events = screen_data.get("visit_events", []).duplicate()
 	_last_events = screen_data.get("last_events", [])
+	_show_only(_play)
 	_show_all()
 	_prompt_area.scroll_vertical = 0
 	_record_sheet.scroll_to_top()
@@ -234,7 +271,15 @@ func _after(result: Dictionary) -> void:
 		return
 	_last_events = result["events"]
 	_visit_events.append_array(_last_events)
+	_save(_pack, game,
+			{"roll": _roll, "visit_events": _visit_events, "last_events": _last_events})
 	_show_all()
+
+
+## After every accepted action, before its result is shown. If it fails, play goes on
+## and the next action tries again.
+func _save(pack: Dictionary, played: Game, screen_data: Dictionary) -> void:
+	save_error = saves.save(SavedGame.of_game(pack, played, rng, screen_data))["error"]
 
 
 # --- Showing ---
@@ -271,7 +316,7 @@ func _show_end() -> void:
 	_end_area = EndArea.new(game.summary(), _pack["prompt_limit"])
 	_end_area.name = "EndArea"
 	_end_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_end_area.start_over_pressed.connect(_start)
+	_end_area.start_over_pressed.connect(_show_start_screen)
 	_left.add_child(_end_area)
 	_end_area.controls()[0].grab_focus()
 	_link_tab(_end_area.controls() + ([_record_sheet] as Array[Control]))
@@ -303,8 +348,10 @@ func _show_request_area() -> void:
 	var happened := Wording.event_lines(_last_events, record)
 	var request := game.request()
 	if request.is_empty():
+		var says_it_saves := _roll.is_empty() and save_error == ""
 		_request_area.show_ready(happened, not game.can_die_of_age().is_empty(),
-				NOT_SAVED if _roll.is_empty() else "")
+				StartWording.SAVE_NOTE if says_it_saves else "")
+		_name_save_note()
 	else:
 		# The closing entry has step 0 and is not written in the pack.
 		var outer := {}
@@ -314,6 +361,12 @@ func _show_request_area() -> void:
 		_request_area.show_request(happened, request,
 				Wording.request_words(request, outer, record, limits), limits)
 	_link_request_area()
+
+
+func _name_save_note() -> void:
+	for label: Label in _request_area.find_children("*", "Label", true, false):
+		if label.text == StartWording.SAVE_NOTE:
+			label.name = "SaveNote"
 
 
 func _show_age_list() -> void:
@@ -376,6 +429,9 @@ func _scroll_later() -> void:
 
 
 func _scroll() -> void:
+	# "Start over" may have come first.
+	if not _play.is_inside_tree():
+		return
 	_prompt_area.scroll_to_now()
 	_request_area.scroll_to_error()
 

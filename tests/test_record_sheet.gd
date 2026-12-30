@@ -260,6 +260,32 @@ func test_pending_entry_is_shown_only_after_the_end() -> String:
 	return _same(_section(at_end, LOST), ["Encounter, never placed: Nobody answers."])
 
 
+# --- The wizard and the limits given ---
+
+
+func test_name_comes_before_the_concept() -> String:
+	var titles := []
+	for wizard_name: String in ["Ines Marlow", ""]:
+		var sheet := RecordSheet.new()
+		sheet.show_record(_record(_traits(), _containers()),
+				_wizard_with("A concept.").merged({"name": wizard_name}), LIMITS, false)
+		titles.append(_shown(sheet).slice(0, 5))
+		sheet.free()
+	return _same(titles, [["Record sheet", "Name", "Ines Marlow", "Concept", "A concept."],
+			["Record sheet", "Concept", "A concept.", SLOTS, "4 of 5 slots used"]])
+
+
+func test_limits_are_the_ones_given() -> String:
+	var sheet := RecordSheet.new()
+	sheet.show_record(_record(_traits(), _containers()), _wizard(), {"MAX_ACTIVE_CONTAINERS": 6,
+			"MAX_ENTRIES_PER_CONTAINER": 1, "MAX_ARCHIVE_ENTRIES": 2}, false)
+	var lines := _shown(sheet)
+	sheet.free()
+	return _same([_section(lines, SLOTS)[0], _section(lines, SLOTS)[1], lines.count("Free slot"),
+			_section(lines, ARCHIVE)[0]],
+			["4 of 6 slots used", "Relationship: Family (1 of 1, full)", 2, "0 of 2 entries"])
+
+
 # --- The control ---
 
 
@@ -268,12 +294,12 @@ func test_second_record_replaces_the_first_and_neither_changes() -> String:
 	var second := _record(Traits.new(LIMITS), Containers.new(LIMITS))
 	var copies := [first.duplicate(true), second.duplicate(true)]
 	var sheet := RecordSheet.new()
-	sheet.show_record(first, "The first.", _descriptions(), true)
-	sheet.show_record(second, "The second.", {}, false)
+	sheet.show_record(first, _wizard_with("The first."), LIMITS, true)
+	sheet.show_record(second, {"concept": "The second.", "characters": []}, LIMITS, false)
 	var shown := _shown(sheet)
 	sheet.free()
 	var fresh := RecordSheet.new()
-	fresh.show_record(second, "The second.", {}, false)
+	fresh.show_record(second, {"concept": "The second.", "characters": []}, LIMITS, false)
 	var expected := _shown(fresh)
 	fresh.free()
 	if [first, second] != copies:
@@ -283,7 +309,7 @@ func test_second_record_replaces_the_first_and_neither_changes() -> String:
 
 func test_reading_only_with_the_text_sizes() -> String:
 	var sheet := RecordSheet.new()
-	sheet.show_record(_record(_traits(), _containers()), "A concept.", _descriptions(), false)
+	sheet.show_record(_record(_traits(), _containers()), _wizard_with("A concept."), LIMITS, false)
 	var problem := ""
 	var headings := []
 	for node: Node in sheet.find_children("*", "", true, false):
@@ -336,7 +362,7 @@ func test_showing_keeps_the_scroll_position() -> String:
 	sheet.scroll_vertical = 250
 	await _frames()
 	_write(containers, "encounter", "One more.", "the_office")
-	sheet.show_record(_record(_traits(), containers), "A concept.", _descriptions(), false)
+	sheet.show_record(_record(_traits(), containers), _wizard_with("A concept."), LIMITS, false)
 	var at_once := sheet.scroll_vertical
 	await _frames()
 	var later := sheet.scroll_vertical
@@ -363,11 +389,8 @@ func _containers() -> Containers:
 	return Containers.new(LIMITS, wizard["relationships"], wizard["projects"])
 
 
-func _descriptions() -> Dictionary:
-	var found := {}
-	for character: Dictionary in _wizard()["characters"]:
-		found[character["id"]] = character["description"]
-	return found
+func _wizard_with(concept: String) -> Dictionary:
+	return _wizard().merged({"concept": concept}, true)
 
 
 func _record(traits: Traits, containers: Containers) -> Dictionary:
@@ -392,7 +415,7 @@ func _give_up(containers: Containers, id: String, saved: String) -> void:
 ## What a sheet that is not in the tree shows for this record of the real pack.
 func _lines_of(record: Dictionary, is_over: bool = false) -> Array:
 	var sheet := RecordSheet.new()
-	sheet.show_record(record, _wizard()["concept"], _descriptions(), is_over)
+	sheet.show_record(record, _wizard(), LIMITS, is_over)
 	var lines := _shown(sheet)
 	sheet.free()
 	return lines
@@ -415,7 +438,7 @@ func _section(lines: Array, title: String) -> Array:
 
 func _sheet_in_tree(record: Dictionary) -> RecordSheet:
 	var sheet := RecordSheet.new()
-	sheet.show_record(record, "A concept.", _descriptions(), false)
+	sheet.show_record(record, _wizard_with("A concept."), LIMITS, false)
 	(Engine.get_main_loop() as SceneTree).root.add_child(sheet)
 	sheet.size = Vector2(400, 300)
 	await _frames()

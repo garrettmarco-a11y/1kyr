@@ -5,7 +5,26 @@ extends Control
 ## hub/specs/play-screen.md.
 ##
 ## Before the screen enters the tree, pack_folder and rng may be given other
-## values. After an action everything but sizes and scrolling is up to date when
+## values. It then loads the pack and starts a new game with the ready-made wizard.
+##
+## show_game(new_game, pack, screen_data) shows any other game in place of the one
+## on the screen, and play goes on with it. Call it once the screen is in the tree
+## and its own pack has loaded.
+##   new_game     a Game made by the caller, with any wizard, starting lines and
+##                limits, or by Game.from_data(). Give it this screen's rng, so
+##                that one generator serves every game of the run
+##   pack         the pack the Game was made from. "Start over" uses it too
+##   screen_data  {} for a game before its first roll. For a later one it holds what
+##                the rules do not keep, as in save-and-resume.md, 2.8:
+##                  "roll"          the result of the last roll
+##                  "visit_events"  every event since that roll, its own included
+##                  "last_events"   the events of the last accepted action
+##                A game that has been rolled and is not over must have the roll.
+##                "last_events" alone is right after a death of age before it
+## Starting a new game is the same call. Nothing of the game shown before is left,
+## and both columns are at the top, or at the step marked "Now".
+##
+## After an action everything but sizes and scrolling is up to date when
 ## the call returns; those follow on the next frame.
 
 const Game := preload("res://scripts/sim/game.gd")
@@ -163,10 +182,17 @@ func _show_mistakes(page: VBoxContainer, errors: Array) -> void:
 
 ## Also starts over: a new game from the same pack, with the same generator.
 func _start() -> void:
-	game = Game.new(_pack, rng)
-	_roll = {}
-	_visit_events = []
-	_last_events = []
+	show_game(Game.new(_pack, rng), _pack)
+
+
+## Shows a game and goes on with it. See the top of this file.
+func show_game(new_game: Game, pack: Dictionary, screen_data: Dictionary = {}) -> void:
+	game = new_game
+	_pack = pack
+	_roll = screen_data.get("roll", {})
+	# _after() adds to this list, and the caller's must stay as it is.
+	_visit_events = screen_data.get("visit_events", []).duplicate()
+	_last_events = screen_data.get("last_events", [])
 	_show_all()
 	_prompt_area.scroll_vertical = 0
 	_record_sheet.scroll_to_top()
@@ -223,12 +249,8 @@ func _show_all() -> void:
 	if limit != null:
 		_count_label.text += " of %d" % limit
 
-	var wizard: Dictionary = _pack["wizard"]
-	var descriptions := {}
-	for character: Dictionary in wizard["characters"]:
-		descriptions[character["id"]] = character.get("description", "")
 	var record: Dictionary = game.summary()["record"] if is_over else game.record()
-	_record_sheet.show_record(record, wizard["concept"], descriptions, is_over)
+	_record_sheet.show_record(record, game.wizard(), game.limits(), is_over)
 
 	if _end_area != null:
 		_left.remove_child(_end_area)
@@ -266,7 +288,8 @@ func _show_roll() -> void:
 
 func _show_prompt() -> void:
 	if _roll.is_empty():
-		_prompt_area.show_start(_pack["wizard"]["concept"])
+		var wizard := game.wizard()
+		_prompt_area.show_start(wizard.get("name", ""), wizard["concept"])
 		return
 	var entry := _prompt_entry()
 	_prompt_area.show_prompt(
@@ -287,7 +310,9 @@ func _show_request_area() -> void:
 		var outer := {}
 		if request["step"] > 0:
 			outer = _prompt_entry()["steps"][request["step"] - 1]
-		_request_area.show_request(happened, request, Wording.request_words(request, outer, record))
+		var limits := game.limits()
+		_request_area.show_request(happened, request,
+				Wording.request_words(request, outer, record, limits), limits)
 	_link_request_area()
 
 
@@ -315,7 +340,7 @@ func _show_refusal(error: String) -> void:
 	if not can_be_mended:
 		_show_all()
 	if game.state() != Game.GAME_OVER:
-		_request_area.show_error(Wording.refusal_line(error, kind))
+		_request_area.show_error(Wording.refusal_line(error, kind, game.limits()))
 	_scroll_later()
 
 

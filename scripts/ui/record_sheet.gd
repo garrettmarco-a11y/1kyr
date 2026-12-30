@@ -29,19 +29,24 @@ func _init() -> void:
 
 ## Shows a record in place of the one shown before, and stays scrolled where it is.
 ## record holds "traits", as from Traits.all_traits(), and "containers", "entries"
-## and "archive", as from Containers.record(). descriptions maps the ids of the
-## pack's Characters to their descriptions.
+## and "archive", as from Containers.record(). wizard is the one the game started
+## with: its name, if it has one, its concept and its Characters' descriptions are
+## shown. limits are those of the game.
 func show_record(
-		record: Dictionary, concept: String, descriptions: Dictionary, is_over: bool) -> void:
+		record: Dictionary, wizard: Dictionary, limits: Dictionary, is_over: bool) -> void:
 	for line: Node in _lines.get_children():
 		_lines.remove_child(line)
 		line.free()
 
 	_add_heading("The record at the end" if is_over else "Record sheet")
+	var wizard_name: String = wizard.get("name", "")
+	if wizard_name != "":
+		_add_section("Name", [wizard_name])
+	var concept: String = wizard["concept"]
 	_add_section("Concept", [] if concept == "" else [concept])
-	_add_slots(record)
-	_add_traits(record["traits"], descriptions)
-	_add_archive(record)
+	_add_slots(record, limits["MAX_ACTIVE_CONTAINERS"], limits["MAX_ENTRIES_PER_CONTAINER"])
+	_add_traits(record["traits"], wizard["characters"])
+	_add_archive(record, limits["MAX_ARCHIVE_ENTRIES"])
 	_add_completed(record)
 	_add_section("Given up and lost", _lost_lines(record, is_over))
 
@@ -54,42 +59,46 @@ func scroll_to_top() -> void:
 # --- Sections ---
 
 
-func _add_slots(record: Dictionary) -> void:
+func _add_slots(record: Dictionary, slots: int, most_entries: int) -> void:
 	var active := _in_state(record["containers"], Containers.ACTIVE)
-	var slots := Balance.MAX_ACTIVE_CONTAINERS
 	_add_section("Projects and Relationships", ["%d of %d slots used" % [active.size(), slots]])
 	var texts := _entry_texts(record)
 	for container: Dictionary in active:
 		var count: int = container["entries"].size()
-		var full := ", full" if count >= Balance.MAX_ENTRIES_PER_CONTAINER else ""
+		var full := ", full" if count >= most_entries else ""
 		_add_line("%s (%d of %d%s)" % [
-			_container_name(container), count, Balance.MAX_ENTRIES_PER_CONTAINER, full])
+			_container_name(container), count, most_entries, full])
 		_add_entries(container, texts)
 	for i in slots - active.size():
 		_add_line("Free slot")
 
 
-func _add_traits(traits: Array, descriptions: Dictionary) -> void:
+## characters are the wizard's own, who may have descriptions.
+func _add_traits(traits: Array, characters: Array) -> void:
+	var descriptions := {}
+	for character: Dictionary in characters:
+		descriptions[character["id"]] = character.get("description", "")
 	var names := {}
 	var lines := {"skill": [], "resource": [], "tradition": [], "character": []}
 	for item: Dictionary in traits:
 		names[item["id"]] = item["name"]
 	for gone: bool in [false, true]:
 		for item: Dictionary in traits:
-			if _is_gone(item) == gone:
-				lines[item["kind"]].append(_trait_line(item, names, descriptions))
+			if Wording.is_gone(item) == gone:
+				lines[item["kind"]].append(
+						Wording.trait_line(item, names, descriptions.get(item["id"], "")))
 	_add_section("Skills", lines["skill"])
 	_add_section("Resources", lines["resource"])
 	_add_section("Traditions (all Magical)", lines["tradition"])
 	_add_section("Characters", lines["character"])
 
 
-func _add_archive(record: Dictionary) -> void:
+func _add_archive(record: Dictionary, most_entries: int) -> void:
 	var by_id := {}
 	for entry: Dictionary in record["entries"]:
 		by_id[entry["id"]] = entry
 	var archive: Array = record["archive"]
-	var lines := ["%d of %d entries" % [archive.size(), Balance.MAX_ARCHIVE_ENTRIES]]
+	var lines := ["%d of %d entries" % [archive.size(), most_entries]]
 	for id: String in archive:
 		lines.append("%s: %s" % [_word(by_id[id]["kind"]), by_id[id]["text"]])
 	if archive.is_empty():
@@ -128,37 +137,6 @@ func _lost_lines(record: Dictionary, is_over: bool) -> Array:
 # --- Wording ---
 
 
-## One trait, worded as in section 10.2 of the spec.
-func _trait_line(item: Dictionary, names: Dictionary, descriptions: Dictionary) -> String:
-	var kind: String = item["kind"]
-	var line: String = item["name"]
-	var signs: Array[String] = []
-	if kind != "tradition":
-		signs.append(_word(item["type"]))
-	if item.get("checked", false):
-		signs.append("checked")
-	if item.get("stationary", false):
-		signs.append("stationary")
-	if names.has(item.get("linked_id", "")):
-		signs.append("linked to %s" % names[item["linked_id"]])
-
-	if kind == "character":
-		var description: String = descriptions.get(item["id"], "")
-		if description != "":
-			line += ", " + description
-		signs.append(item["disposition"])
-		if item["is_heir"]:
-			signs.append("Heir")
-		if _is_gone(item):
-			line = "DEAD " + line
-			signs.append("of age" if item["death_cause"] == "age" else "killed")
-	elif _is_gone(item):
-		line = "LOST " + line
-	elif item.has("checked"):
-		line = ("[x] " if item["checked"] else "[ ] ") + line
-	return line if signs.is_empty() else "%s - %s" % [line, ", ".join(signs)]
-
-
 func _container_name(container: Dictionary) -> String:
 	return "%s: %s" % [_word(container["kind"]), container["name"]]
 
@@ -169,10 +147,6 @@ func _word(value: String) -> String:
 
 
 # --- Reading the record ---
-
-
-func _is_gone(item: Dictionary) -> bool:
-	return not item["alive"] if item["kind"] == "character" else item["lost"]
 
 
 func _in_state(items: Array, state: String) -> Array:

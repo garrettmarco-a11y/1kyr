@@ -82,8 +82,9 @@ func show_age_list(happened: Array[String], characters: Array) -> void:
 	_finish()
 
 
-## words are those of Wording.request_words().
-func show_request(happened: Array[String], request: Dictionary, words: Dictionary) -> void:
+## words are those of Wording.request_words(), and limits those of the game.
+func show_request(happened: Array[String], request: Dictionary, words: Dictionary,
+		limits: Dictionary) -> void:
 	_begin(happened)
 	_content.add_child(UiParts.heading(words["question"]))
 	for line: Dictionary in words["lines"]:
@@ -94,7 +95,7 @@ func show_request(happened: Array[String], request: Dictionary, words: Dictionar
 		"create_trait", "create_character":
 			_add_new_trait_form(request, words)
 		"write_entry":
-			_add_writing_form(words)
+			_add_writing_form(words, limits["ENTRY_TEXT_MAX_LENGTH"])
 		"place_entry":
 			if words["button"] != "":
 				_add_new_container_form(words)
@@ -213,7 +214,7 @@ func _add_new_container_form(words: Dictionary) -> void:
 	name_box.gui_input.connect(_on_name_box_key.bind(name_box, send))
 
 
-func _add_writing_form(words: Dictionary) -> void:
+func _add_writing_form(words: Dictionary, longest: int) -> void:
 	var box := TextEdit.new()
 	box.name = "WritingBox"
 	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -226,7 +227,7 @@ func _add_writing_form(words: Dictionary) -> void:
 	var hint := Label.new()
 	hint.text = "One sentence is enough."
 	hint.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var count := UiParts.line(Wording.character_count(""))
+	var count := UiParts.line(Wording.character_count("", longest))
 	count.name = "CharacterCount"
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var under := HBoxContainer.new()
@@ -234,7 +235,7 @@ func _add_writing_form(words: Dictionary) -> void:
 	under.add_child(hint)
 	under.add_child(count)
 	_content.add_child(under)
-	var recount := func() -> void: count.text = Wording.character_count(box.text)
+	var recount := func() -> void: count.text = Wording.character_count(box.text, longest)
 	# Unlike text_changed, this does not wait for the end of the frame.
 	box.lines_edited_from.connect(recount.unbind(2))
 	box.text_set.connect(recount)

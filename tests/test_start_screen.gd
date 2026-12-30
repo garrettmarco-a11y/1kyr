@@ -1,10 +1,11 @@
 extends RefCounted
 ## The start screen: what it offers, starting another game, and what a test gives the
 ## scene. Case numbers are those of hub/specs/play-screen.md, section 13.2. Coming back
-## to a game is in test_start_screen_continue.gd.
+## to a game is in test_start_screen_continue.gd, an old game that cannot be put aside
+## in test_start_screen_aside.gd, and a saved game that has changed in
+## test_start_screen_aside_changed.gd.
 ##
-## Left for later orders: NewWizardButton in 40, 43 and 45, what follows it in 92, and
-## the messages of 50 to 54. Until then such a button only shows the screen again.
+## Left for later orders: NewWizardButton in 40, 43 and 45, and what follows it in 92.
 
 const Shared := preload("res://tests/test_play_screen.gd")
 const Files := preload("res://tests/test_save_files.gd")
@@ -346,73 +347,6 @@ func test_case_48_putting_the_old_game_aside() -> String:
 	return p.finish()
 
 
-## What there is of case 50: the message comes with a later order.
-func test_an_old_game_that_cannot_be_put_aside() -> String:
-	var disk := game_saved()
-	var before := disk.files()
-	var saves := Refusing.new(disk.path, SaveCheck.fits)
-	saves.refuses_renaming = true
-	var p := start(disk, RITUAL, saves)
-	var screen := p.everything()
-	p.press("ReadyMadeButton")
-	p.press("PutAsideButton")
-	p.eq("screen", p.everything(), screen)
-	p.eq("focus", p.focus(), p.node("ContinueButton"))
-	p.eq("game", p.screen.game, null)
-	p.eq("files", disk.files(), before)
-	return p.finish()
-
-
-# --- Two scenes on one folder ---
-
-
-## Both must go on without problems.
-func _finish_both(a: Shared.Play, b: Shared.Play) -> String:
-	return a.finish() + b.finish()
-
-
-## Cases 52 to 54 without ChangedLine: B does nothing but show what there is now.
-func test_a_file_changed_by_another_scene() -> String:
-	# 52: there was no saved game.
-	var a := start()
-	var b := start(a.disk)
-	a.press("ReadyMadeButton")
-	var files := a.disk.files()
-	b.press("ReadyMadeButton")
-	b.eq("52: screen", shown(b), ["StartHeading", "ContinueButton", "ContinueLine", "ReadyMadeButton"])
-	b.eq("52: focus", b.focus(), b.node("ContinueButton"))
-	b.eq("52: game", b.screen.game, null)
-	b.eq("52: files", b.disk.files(), files)
-
-	# 53: A has played on. Both buttons.
-	for button: String in ["ContinueButton", "ReadyMadeButton"]:
-		a.press("RollButton")
-		a.answer_all()
-		files = a.disk.files()
-		var line := text_of(b, "ContinueLine")
-		b.press(button)
-		b.eq("53: no game after " + button, b.screen.game, null)
-		b.eq("53: no question after " + button, b.node("StartQuestion"), null)
-		b.eq("53: line has changed", text_of(b, "ContinueLine") == line, false)
-		b.eq("53: focus", b.focus(), b.node("ContinueButton"))
-		b.eq("53: files", b.disk.files(), files)
-
-	# 54: B shows the question.
-	b.press("ReadyMadeButton")
-	b.eq("54: asked", shown(b), ["StartQuestion"])
-	a.press("RollButton")
-	files = a.disk.files()
-	b.press("PutAsideButton")
-	b.eq("54: game", b.screen.game, null)
-	b.eq("54: screen", shown(b), ["StartHeading", "ContinueButton", "ContinueLine", "ReadyMadeButton"])
-	b.eq("54: files", b.disk.files(), files)
-
-	# Now it has seen the file, and can go on with it.
-	b.press("ContinueButton")
-	b.eq("the same game", b.everything(), a.everything())
-	return _finish_both(a, b)
-
-
 # --- Keyboard ---
 
 
@@ -424,7 +358,10 @@ func test_case_55_keyboard() -> String:
 		[game_saved(), RITUAL, ["ContinueButton", "ReadyMadeButton"]],
 		[game_saved(), broken_ritual(), ["ContinueButton", "PackErrors"]],
 	]:
-		var p := start(state[0], state[1])
+		var disk: Shared.Folder = state[0] if state[0] != null else Shared.Folder.new()
+		var saves := Refusing.new(disk.path, SaveCheck.fits)
+		saves.refuses_renaming = true
+		var p := start(disk, state[1], saves)
 		_tab_round(p, state[2])
 		var before := p.everything()
 		p.key(KEY_ESCAPE)
@@ -435,6 +372,10 @@ func test_case_55_keyboard() -> String:
 			p.press("ReadyMadeButton")
 			_tab_round(p, ["GoBackButton", "PutAsideButton"])
 			_up_and_down(p, "GoBackButton", "PutAsideButton")
+			p.press("PutAsideButton")
+			p.eq("not put aside", shown(p), ["AsideFailed"])
+			_tab_round(p, ["GoBackButton", "StartUnsavedButton"])
+			_up_and_down(p, "GoBackButton", "StartUnsavedButton")
 		problem += p.finish()
 	return problem
 

@@ -1,5 +1,5 @@
 extends RefCounted
-## The start screen and its question at the smallest and the launch size, with a long
+## The start screen and its questions at the smallest and the launch size, with a long
 ## save path, a long name and many mistakes (hub/specs/play-screen.md, 17.1).
 
 const Shared := preload("res://tests/test_play_screen.gd")
@@ -54,8 +54,9 @@ func _measure(p: Shared.Play, when: String) -> void:
 				absf(column.get_center().x - size.x / 2) <= 1.0, true)
 		p.eq("it is in the window %s: %s" % [place, column], window.encloses(column), true)
 		var parts := p.node("StartScreen").get_children()
-		if p.node("StartQuestion") != null:
-			parts = p.node("StartQuestion").get_children()
+		for question: String in ["StartQuestion", "AsideFailed"]:
+			if p.node(question) != null:
+				parts = p.node(question).get_children()
 		var bottom := column.position.y
 		for part: Control in parts:
 			var rect := part.get_global_rect()
@@ -75,19 +76,23 @@ func _measure(p: Shared.Play, when: String) -> void:
 					list.get_v_scroll_bar().max_value > list.get_v_scroll_bar().page, true)
 
 
+## Saves a game whose wizard has a long name. Returns what went wrong.
+func _save_long_game(disk: Shared.Folder) -> String:
+	var wizard := Shared.ritual_wizard()
+	var p := Shared.Play.new(_pack(false), 1, "ready_made", disk)
+	var pack: Dictionary = PackLoader.new().load_pack(p.pack_folder)["pack"]
+	wizard["name"] = "W".repeat(LONG)
+	p.screen.show_game(Start.Game.new(pack, p.rng, wizard, [], SavedGame.new_limits()), pack)
+	p.press("RollButton")
+	p.eq("saved", p.screen.save_error, "")
+	return p.finish()
+
+
 func test_every_state_at_both_sizes() -> String:
 	for save: String in ["none", "ready", "damaged"]:
 		var disk := Deep.new()
 		if save != "none":
-			var wizard := Shared.ritual_wizard()
-			var p := Shared.Play.new(_pack(false), 1, "ready_made", disk)
-			var pack: Dictionary = PackLoader.new().load_pack(p.pack_folder)["pack"]
-			wizard["name"] = "W".repeat(LONG)
-			p.screen.show_game(Start.Game.new(
-					pack, p.rng, wizard, [], SavedGame.new_limits()), pack)
-			p.press("RollButton")
-			p.eq("saved", p.screen.save_error, "")
-			var problem := p.finish()
+			var problem := _save_long_game(disk)
 			if problem != "":
 				return problem
 		if save == "damaged":
@@ -108,6 +113,51 @@ func test_every_state_at_both_sizes() -> String:
 			if problem != "":
 				return problem
 	return ""
+
+
+## ChangedLine above each state of the saved game, with and without mistakes in the pack.
+func test_changed_line_at_both_sizes() -> String:
+	for save: String in ["none", "ready", "damaged"]:
+		for with_mistakes: bool in [false, true]:
+			var disk := Deep.new()
+			var problem := _save_long_game(disk)
+			var good: PackedByteArray = disk.files()["game.sav"]
+			if save == "ready":
+				# Another good save is seen first.
+				var other := Start.game_saved()
+				disk.write("game.sav", other.files()["game.sav"])
+			var p := Start.start(disk, _pack(with_mistakes))
+			match save:
+				"none":
+					disk.remove("game.sav")
+				"ready":
+					disk.write("game.sav", good)
+				"damaged":
+					disk.write("game.sav", Files.with_changed_letter(good))
+			p.press("ContinueButton")
+			var when := "changed to %s, mistakes: %s" % [save, with_mistakes]
+			p.eq("ChangedLine " + when, p.node("ChangedLine") != null, true)
+			p.eq("ContinueButton " + when, p.node("ContinueButton") != null, save == "ready")
+			p.eq("SavePath " + when, p.node("SavePath") != null, save == "damaged")
+			p.eq("PackErrors " + when, p.node("PackErrors") != null, with_mistakes)
+			await _measure(p, when)
+			problem += p.finish()
+			if problem != "":
+				return problem
+	return ""
+
+
+func test_aside_failed_at_both_sizes() -> String:
+	var disk := Deep.new()
+	var problem := _save_long_game(disk)
+	var saves := Start.Refusing.new(disk.path, SaveCheck.fits)
+	saves.refuses_renaming = true
+	var p := Start.start(disk, _pack(false), saves)
+	p.press("ReadyMadeButton")
+	p.press("PutAsideButton")
+	p.eq("shown", Start.shown(p), ["AsideFailed"])
+	await _measure(p, "the old game not put aside")
+	return problem + p.finish()
 
 
 ## This must stay the last test in the file.

@@ -18,9 +18,12 @@ func _init() -> void:
 	add_child(_content)
 
 
-func show_start(concept: String) -> void:
+## wizard_name is "" for a wizard without one.
+func show_start(wizard_name: String, concept: String) -> void:
 	_clear()
 	_content.add_child(UiParts.heading("Your wizard"))
+	if wizard_name != "":
+		_content.add_child(UiParts.line(wizard_name))
 	_content.add_child(UiParts.line(concept))
 	_content.add_child(UiParts.line("Your Characters, Skills, Resources and first entries are on"
 			+ " the record sheet. Roll to find your first prompt."))

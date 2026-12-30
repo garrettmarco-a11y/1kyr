@@ -79,11 +79,7 @@ class Play:
 		eq("EndArea " + when, node("EndArea") != null, over)
 		has_line("TopBar", "Prompt %d" % game.marker())
 		var sheet := RecordSheet.new()
-		var wizard: Dictionary = screen._pack["wizard"]
-		var descriptions := {}
-		for who: Dictionary in wizard["characters"]:
-			descriptions[who["id"]] = who.get("description", "")
-		sheet.show_record(game.record(), wizard["concept"], descriptions, over)
+		sheet.show_record(game.record(), game.wizard(), game.limits(), over)
 		eq("sheet " + when, lines("RecordSheet"), _lines_of(sheet))
 		sheet.free()
 		var request: Dictionary = game.request()

@@ -1,7 +1,7 @@
 class_name Wording
 extends RefCounted
 ## The exact words of the play screen, as in hub/specs/play-screen.md sections 4,
-## 5.2, 6.1, 7.2, 7.3, 7.4 and 9. Static functions only: data from the rules in,
+## 5.2, 6.1, 7.2, 7.3, 7.4, 9 and 10.2. Static functions only: data from the rules in,
 ## text out. Nothing passed in is changed, and nothing about the rules is decided
 ## here.
 ##
@@ -11,10 +11,12 @@ extends RefCounted
 ##   request_words         a request: question, options, button
 ##   refusal_line, character_count
 ##   cause_text, answered_text, history_heading
+##   trait_line            one trait, as on the record sheet
 ##
 ## A "line" is {"indent", "text"}: indent 0 is not indented, 1 is one level in.
 ## A "record" is {"traits", "containers", "entries", "archive"}. Names and texts are
 ## looked up in it by id; ids are never put into the text.
+## "limits" are those of the game being played, as from its limits().
 
 const CLOSING_ROW := "Write about this prompt"
 
@@ -353,7 +355,8 @@ static func event_line(event: Dictionary, record: Dictionary) -> String:
 ##   button       the label of the form's button, "" if there is no form
 ##   tick         the label of the form's tick box, "" if there is none
 ##   tick_note    what follows the tick box, or ""
-static func request_words(request: Dictionary, outer: Dictionary, record: Dictionary) -> Dictionary:
+static func request_words(request: Dictionary, outer: Dictionary, record: Dictionary,
+		limits: Dictionary) -> Dictionary:
 	var words := {
 		"question": "", "lines": [], "groups": [], "button": "", "tick": "", "tick_note": "",
 	}
@@ -425,7 +428,7 @@ static func request_words(request: Dictionary, outer: Dictionary, record: Dictio
 			var entry := _find(record["entries"], request["entry_id"])
 			words["question"] = "Which %s does this go in?" % _HOME[entry["kind"]]
 			words["lines"].append(_line(entry["text"]))
-			_add_group(words, request, _place_text.bind(record))
+			_add_group(words, request, _place_text.bind(record, limits))
 			if "new" in request["options"]:
 				words["button"] = "Start a new %s" % _HOME[entry["kind"]]
 	return words
@@ -552,10 +555,10 @@ static func _give_up_text(option: Dictionary, record: Dictionary) -> String:
 	return "\n".join(lines)
 
 
-static func _place_text(id: String, record: Dictionary) -> String:
+static func _place_text(id: String, record: Dictionary, limits: Dictionary) -> String:
 	var container := _find(record["containers"], id)
 	return "%s (%d of %d)" % [container["name"], container["entries"].size(),
-			Balance.MAX_ENTRIES_PER_CONTAINER]
+			limits["MAX_ENTRIES_PER_CONTAINER"]]
 
 
 static func _create_character_words(words: Dictionary, request: Dictionary,
@@ -577,19 +580,19 @@ static func _create_character_words(words: Dictionary, request: Dictionary,
 
 ## The error line for an answer the rules refused. request_kind is the kind of the
 ## request that is still open.
-static func refusal_line(error: String, request_kind: String) -> String:
+static func refusal_line(error: String, request_kind: String, limits: Dictionary) -> String:
 	var why := "That cannot be done now."
 	match error:
 		"empty_text":
 			why = "Write something first."
 		"text_too_long":
-			why = "That is too long. The limit is %d characters." % Balance.ENTRY_TEXT_MAX_LENGTH
+			why = "That is too long. The limit is %d characters." % limits["ENTRY_TEXT_MAX_LENGTH"]
 		"empty_name":
 			why = "Give it a name first."
 		"name_too_long":
-			var limit := Balance.TRAIT_NAME_MAX_LENGTH
+			var limit: int = limits["TRAIT_NAME_MAX_LENGTH"]
 			if request_kind == "place_entry":
-				limit = Balance.CONTAINER_NAME_MAX_LENGTH
+				limit = limits["CONTAINER_NAME_MAX_LENGTH"]
 			why = "That name is too long. The limit is %d characters." % limit
 		"bad_value":
 			if request_kind == "create_trait":
@@ -599,11 +602,10 @@ static func refusal_line(error: String, request_kind: String) -> String:
 	return "Not accepted: %s" % why
 
 
-## The count under the writing box. White space at the ends does not count, as in
+## The count under the writing box; limit is the longest text allowed. White space at the ends does not count, as in
 ## the rules.
-static func character_count(text: String) -> String:
+static func character_count(text: String, limit: int) -> String:
 	var length := text.strip_edges().length()
-	var limit := Balance.ENTRY_TEXT_MAX_LENGTH
 	var count := "%d of %d characters" % [length, limit]
 	return count if length <= limit else "%s: %d too many" % [count, length - limit]
 
@@ -633,8 +635,12 @@ static func answered_text(count: int, limit: Variant) -> String:
 
 
 ## The heading over one line of the history: "Prompt 8, first entry - Encounter".
+## A line written in creation has the prompt 0.
 static func history_heading(line: Dictionary) -> String:
-	return "%s - %s" % [prompt_heading(line["prompt"], line["entry"]), _ENTRY_KINDS[line["kind"]]]
+	var place := "Before the first prompt"
+	if line["prompt"] > 0:
+		place = prompt_heading(line["prompt"], line["entry"])
+	return "%s - %s" % [place, _ENTRY_KINDS[line["kind"]]]
 
 
 static func _costs_text(cause: Dictionary) -> String:
@@ -649,6 +655,49 @@ static func _costs_text(cause: Dictionary) -> String:
 		if not text in texts:
 			texts.append(text)
 	return " or ".join(texts)
+
+
+# --- Traits (10.2 and 18.5) ---
+
+
+## One trait: "[x] Draw a Warding Circle - Magical, checked". item has the form of
+## Traits.all_traits(). A wizard's own lists leave fields out, so make a Traits from
+## the wizard first. names maps the id of every trait to its name, for a Tradition's
+## linked trait. description is a Character's, or "". A Tradition is called Magical
+## only if says_magical is true: the sheet says so once, in the heading over them.
+static func trait_line(item: Dictionary, names: Dictionary, description: String = "",
+		says_magical: bool = false) -> String:
+	var kind: String = item["kind"]
+	var line: String = item["name"]
+	var signs: Array[String] = []
+	if kind != "tradition" or says_magical:
+		signs.append(_FILTER_WORDS[item["type"]])
+	if item.get("checked", false):
+		signs.append("checked")
+	if item.get("stationary", false):
+		signs.append("stationary")
+	if names.has(item.get("linked_id", "")):
+		signs.append("linked to %s" % names[item["linked_id"]])
+
+	if kind == "character":
+		if description != "":
+			line += ", " + description
+		signs.append(item["disposition"])
+		if item["is_heir"]:
+			signs.append("Heir")
+		if is_gone(item):
+			line = "DEAD " + line
+			signs.append("of age" if item["death_cause"] == "age" else "killed")
+	elif is_gone(item):
+		line = "LOST " + line
+	elif item.has("checked"):
+		line = ("[x] " if item["checked"] else "[ ] ") + line
+	return line if signs.is_empty() else "%s - %s" % [line, ", ".join(signs)]
+
+
+## Whether a trait is lost, or a Character dead.
+static func is_gone(item: Dictionary) -> bool:
+	return not item["alive"] if item["kind"] == "character" else item["lost"]
 
 
 # --- Helpers ---

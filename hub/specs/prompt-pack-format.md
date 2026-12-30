@@ -1,9 +1,10 @@
 # Spec: prompt pack format and the Stage 1 pack
 
-Stage 1. Covers the files of a prompt pack, the fields of every step, the checks
-made when a pack is loaded, and the exact content of `assets/packs/ritual/`:
-prompts 1 to 8 and the ready-made wizard. The loader is headless code in
-`scripts/sim/`. `hub/decisions.md` wins over this file.
+Stage 1, brought up to Stage 2. Covers the files of a prompt pack, the fields of
+every step, the checks made when a pack is loaded, and the exact content of
+`assets/packs/ritual/`: prompts 1 to 8, the ready-made wizard and the questions of
+wizard creation. The loader is headless code in `scripts/sim/`. `hub/decisions.md`
+wins over this file.
 
 Owned by other specs, and only referred to here:
 
@@ -11,26 +12,30 @@ Owned by other specs, and only referred to here:
 - `projects-relationships-archive.md`: slots, entries, completion, giving up, the Archive.
 - `prompts-and-movement.md`: dice, the marker, visits, the order steps run in, requests, game end.
 - `play-screen.md`: what the player sees.
+- `wizard-creation.md`: the questions of creation, "Begin", and the created wizard.
+- `save-and-resume.md`: the save file, and the copy of the pack in it.
 
 An **entry** is an Experiment or an Encounter. A **prompt entry** is the first,
 second or third part of a prompt. 1a, 1b and 1c are the three parts of prompt 1.
 
 ## 1. What the player sees and does
 
-- The player reads the pack's prompt text, carries out its steps, and starts with the pack's wizard. None of these are in a script.
-- The owner changes a prompt by editing `prompts.json` and starting the game again. No script changes.
-- A pack with a mistake in it does not start. Every mistake found is listed with its file and place.
+- The player reads the pack's prompt text, carries out its steps, and starts with the pack's ready-made wizard or with one made by answering the pack's questions. None of these are in a script.
+- The owner changes a prompt by editing `prompts.json`, starting the game again and starting a new game. A game already saved keeps the pack it began with. No script changes.
+- A pack with a mistake in it does not start. Every mistake found is listed with its file and place. A game already saved can still be continued.
 
 ## 2. Files
 
 A pack is a folder, `assets/packs/<pack>/`. The folder's name is the pack's
-internal id; the display name is in `pack.json`. It holds three files, all required:
+internal id; the display name is in `pack.json`. It holds these files. The first
+three are required, and `creation.json` is optional:
 
 | File | Holds |
 |---|---|
 | `pack.json` | settings (section 3) |
 | `prompts.json` | prompts, their entries and steps (sections 4 to 6) |
 | `wizard.json` | the ready-made wizard (section 7) |
+| `creation.json` | the questions of wizard creation (section 7.5) |
 
 - The files are JSON in UTF-8. Each holds one object. Any other file in the folder is ignored.
 - Field names and fixed values are lower-case and must match exactly.
@@ -42,7 +47,7 @@ internal id; the display name is in `pack.json`. It holds three files, all requi
 
 Godot's JSON parser gives every number as a float: `12` arrives as `12.0`. That
 prints as "12.0", and `[1.0, 2.0].has(1)` is false. So for each field that is a
-whole number (`prompt_limit`, `number`, `pick`, `up_to`):
+whole number (`prompt_limit`, `number`, `pick`, `up_to`, `count`):
 
 1. The value must be a number (float or int). Text such as `"2"`, or `true`, is `bad_type`.
 2. It must have no fraction and be from 1 to `PACK_NUMBER_MAX`. Otherwise it is `bad_value`. So `2` and `2.0` are both accepted, and `2.5`, `0` and `-1` are not.
@@ -64,7 +69,8 @@ Constant for `scripts/sim/balance.gd`:
 
 The number of prompts is not a setting: it is the length of the list in
 `prompts.json`. Slots, entries for each container and other limits stay in
-`scripts/sim/balance.gd` in this stage.
+`scripts/sim/balance.gd` in this stage. A game keeps the limits it began with
+(`save-and-resume.md`, 2.3).
 
 The Stage 1 file, complete:
 
@@ -251,6 +257,7 @@ The file's object. All are required; the lists may be empty.
 - `type` and `disposition` take the values in 5.1.
 - A container's kind, and its entries' kind, come from the list it is in: Encounters in `relationships`, Experiments in `projects`.
 - `description` is for the screen only. The trait record in `traits-and-costs.md` does not hold it and the rules never read it. A Character made in play has none.
+- There is no `name` field for the wizard. A created wizard has the same shape as this file, with `name` added (`wizard-creation.md`, 9.1).
 
 **Ids** are lower-case letters, digits and `_`, starting with a letter. Each is used
 once in the whole file, across traits, containers and entries together. `none`,
@@ -339,9 +346,100 @@ What the file does not say is always the same:
 | whether the savings account, the pen and the grimoire are stationary | no |
 | whether anything starts checked | no |
 | the Heir mark on Dana and Marcus | not the Heir |
-| the wizard's own name | none, and there is no field for it |
+| the wizard's own name | none in `wizard.json`; a created wizard has one |
 | entries in the Archive | none |
 | internal ids | as above |
+
+### 7.5 The questions of creation: `creation.json`
+
+This is the same text as `wizard-creation.md`, 3.1 and 3.2. Change both together.
+How the questions are asked and answered is in that spec.
+
+#### The format
+
+- The file is **optional**. A pack without it offers only its ready-made wizard.
+- It is JSON under the rules of `prompt-pack-format.md`, section 2: unknown fields are errors, text is trimmed, whole numbers become ints.
+- Its object has one field, `steps`: a list of steps. **The questions are asked in the order of this list.**
+
+| `kind` | How often | Required | Optional |
+|---|---|---|---|
+| `name` | exactly once | | `text` |
+| `concept` | exactly once | | `text` |
+| `characters` | at most once | `ask` | `text` |
+| `skills` | at most once | `ask` | `text` |
+| `resources` | at most once | `ask` | `text` |
+| `tradition` | at most once | `linked_kinds` | `text`, `linked_text` |
+| `entries` | exactly once, and last | `ask` | `text` |
+
+- `text`: guidance shown with every question of the step. Left out means `""`, and nothing is shown. `linked_text` is the same for the linked trait's question. The rules never read either.
+- `linked_kinds`: a list holding `"character"`, `"skill"`, `"resource"` or several of them, each at most once: what the linked trait may be, in the order offered.
+- `ask`: a list of at least one group. A group is an object:
+
+| Field | | Allowed in | Value | Left out means |
+|---|---|---|---|---|
+| `count` | required | all four | whole number: how many of these to ask for | |
+| `type` | optional | `characters`, `skills`, `resources` | `"mundane"`, `"magical"` | the player chooses |
+| `is_heir` | optional | `characters` | `true` only | not the Heir |
+| `entry_kind` | optional | `entries` | `"experiment"`, `"encounter"` | the player chooses |
+
+Groups are asked for in the order written, so `[{"count": 2, "type": "mundane"},
+{"count": 1, "type": "magical", "is_heir": true}]` is three Characters, of whom the
+third is the Heir.
+
+Not in the pack, because they are rules: the linked trait is always Magical and
+never the Heir; a Tradition step always makes one Tradition and one linked trait;
+each starting entry goes in a new container of its own.
+
+#### The Ritual file, complete
+
+`assets/packs/ritual/creation.json`:
+
+```json
+{
+  "steps": [
+    {"kind": "name"},
+    {
+      "kind": "concept",
+      "text": "Come up with a general idea of who your character is, when and where they live, and how they interact with the arcane mysteries of the world. A short sentence or three for each of these should be sufficient to create your Background.\n\nDon't forget to focus on the person and their life, not just the magic. Is there a distinct threshold crossed from the Mundane to the Magical? Did they want or expect their exaltation, or is it a curse?\n\nChoose a locale and point in time you're familiar with or are willing to research sufficiently."
+    },
+    {
+      "kind": "characters",
+      "text": "These characters should be your Wizard's most important connections in their life. While these characters will be integral to your character at the onset, they will inevitably stand in your way of magical knowledge, so expect them to die or fall to the sands of time.",
+      "ask": [
+        {"count": 2, "type": "mundane"},
+        {"count": 1, "type": "magical", "is_heir": true}
+      ]
+    },
+    {
+      "kind": "skills",
+      "text": "These can represent mundane abilities or magical spells and abilities.",
+      "ask": [{"count": 3}]
+    },
+    {
+      "kind": "resources",
+      "text": "These can represent mundane riches and magical treasures.",
+      "ask": [{"count": 3}]
+    },
+    {
+      "kind": "tradition",
+      "text": "This represents the flavor of your wizard's magical heritage and the power that might be passed on to their heir.",
+      "linked_text": "Along with the tradition, create a Magical Character, Resource, or Skill.",
+      "linked_kinds": ["character", "skill", "resource"]
+    },
+    {
+      "kind": "entries",
+      "text": "Use strong verbs and concrete details; a semicolon is useful for more complicated responses -- and em dashes give you additional room for the truly epic answers.",
+      "ask": [
+        {"count": 1, "entry_kind": "encounter"},
+        {"count": 3}
+      ]
+    }
+  ]
+}
+```
+
+- The wording is the draft's. Its sentences that say how many to create are left out, because the screen says that from `count`. So **changing how many Skills are asked for means changing one number**.
+- The draft's example wizard, and its ideas for where to begin ("wizard school?"), are left out: creation suggests nothing.
 
 ## 8. Prompts 1 to 8
 
@@ -404,7 +502,17 @@ these ways: text is trimmed, whole numbers are ints, and `if_none_fits`,
 are filled in when left out. Filters, `entry_kind`, `container_kind` and `up_to`
 stay absent when left out.
 
-The rules read the pack and never change it. A new game copies the wizard.
+Its field `creation` holds the object of `creation.json`, or `null` if there is no
+such file. In it, `text` and `linked_text` become `""` when left out; `type`,
+`is_heir` and `entry_kind` stay absent.
+
+The rules read the pack and never change it. A new game copies the wizard it starts
+from.
+
+The loaded pack is saved whole with each game (`save-and-resume.md`, 2.2). It holds
+only objects, lists, text, whole numbers, `true`, `false` and `null`, so it comes
+back from JSON the same once its numbers are ints again. A new field or step kind
+raises the save's version (`save-and-resume.md`, 3.2).
 
 ### 9.2 Errors
 
@@ -412,7 +520,7 @@ Each error holds four things:
 
 | Part | Is |
 |---|---|
-| `file` | `pack.json`, `prompts.json` or `wizard.json` |
+| `file` | `pack.json`, `prompts.json`, `wizard.json` or `creation.json` |
 | `place` | where in the file (9.3) |
 | `code` | one of the codes below |
 | `message` | a sentence for a person: what is wrong and what is allowed |
@@ -425,15 +533,15 @@ If `place` is empty, it and its colon are left out.
 
 | Code | When | `place` | The message names |
 |---|---|---|---|
-| `missing_file` | the file is not there or cannot be read. If the folder is missing, all three files are reported | empty | the full path |
+| `missing_file` | the file is not there or cannot be read. If the folder is missing, the three required files are reported. `creation.json` is reported only if it is there and cannot be read | empty | the full path |
 | `bad_json` | the parser refuses the file | `line N` | the parser's own message |
 | `missing_field` | a required field is absent | the field | the field |
 | `unknown_field` | a field this spec does not list for that object or step kind | the field | the fields allowed there |
 | `bad_type` | the wrong JSON type, such as text for a list | the field, or the item in a list | the type wanted |
-| `unknown_step_kind` | `kind` is text, but not a kind in section 5 or 6 | the step's `kind` | the kind found |
+| `unknown_step_kind` | `kind` is text, but not a kind in section 5 or 6; in `creation.json`, not one in 7.5 | the step's `kind` | the kind found |
 | `bad_value` | the right JSON type, but not allowed: outside a list of values, a range, a length or a limit; an empty text; a `linked_id` that names nothing it may; a malformed or forbidden id | the field or item | the value, and what is allowed |
 | `duplicate_id` | an id in `wizard.json` used before in the file, or a prompt `number` used before | the later one | the id, and the place of the first |
-| `empty_list` | a list that needs at least one item has none: `prompts`, `entries` of a prompt, `options`, an option, `steps` of an `optional` or `condition`, `traits`, `from` | the field, or the option | what is needed |
+| `empty_list` | a list that needs at least one item has none: `prompts`, `entries` of a prompt, `options`, an option, `steps` of an `optional` or `condition`, `traits`, `from`; in `creation.json`, `steps`, `ask`, `linked_kinds` | the field, or the option | what is needed |
 
 Details:
 
@@ -442,6 +550,7 @@ Details:
 - A prompt `number` that is out of order and not a repeat is `bad_value`.
 - One option in `options` is `bad_value` at `options`. A value given twice in `traits` or `from` is `bad_value` at that field, and so is a value that is not on the list.
 - Too many containers: `bad_value` at the first one past the limit, counting Relationships and then Projects. Too many entries: at the first entry past the limit. A second Heir, or a Mundane one: at that Character's `is_heir`.
+- In `creation.json`, the faults that are `bad_value` or `empty_list`, with their places, are in `wizard-creation.md`, 3.3. `text` and `linked_text` there may be empty.
 
 ### 9.3 Places
 
@@ -452,22 +561,25 @@ from 1 by their position in the file; fields are named as they are.
 |---|---|
 | `prompts` | `prompt 3` (its position, whatever its `number` says) |
 | `entries` | `entry 2` |
-| `steps`, or an option | `step 1` |
+| `steps`, also in `creation.json`, or an option | `step 1` |
 | `options` | `option 2` |
+| `ask` | `ask 1` |
 | `characters`, `skills`, `resources`, `traditions`, `relationships`, `projects` | `character 1`, `skill 1`, `resource 1`, `tradition 1`, `relationship 1`, `project 1` |
 
 Examples: `prompt_limit`; `prompt 7 > entry 3 > step 1 > option 2 > step 1 > kind`;
-`relationship 1 > entry 1 > id`.
+`relationship 1 > entry 1 > id`; in `creation.json`, `step 7 > ask 2 > count`.
 
 ### 9.4 Order, and no false alarms
 
-- Files are checked in the order `pack.json`, `prompts.json`, `wizard.json`. An error in one does not stop the others.
+- Files are checked in the order `pack.json`, `prompts.json`, `wizard.json`, `creation.json`. An error in one does not stop the others.
 - Inside a file, objects are checked in the order written. In one object: missing fields, in the order this spec lists them; unknown fields, in the order written; then the values, in the order this spec lists them, going into each list as it is reached.
 - One mistake gives one error:
   - a file that is missing, does not parse or is not an object is not checked further;
   - a step whose `kind` is missing, of the wrong type or unknown is not checked further;
   - the inside of a value of the wrong type is not checked;
-  - `linked_id` is checked last, and only if every Character, Skill and Resource has an `id` that is well formed.
+  - `linked_id` is checked last, and only if every Character, Skill and Resource has an `id` that is well formed;
+  - in `creation.json`, whether there are too many starting entries, and whether a Relationship is possible, is judged only if every group in the `entries` step is otherwise right;
+  - in `creation.json`, a missing step, a repeated kind and the place of `entries` are judged only if `steps` is not empty and every step has a known `kind`. The place of `entries` is not judged if a kind is there twice.
 
 ### 9.5 What the loader cannot see
 
@@ -484,7 +596,6 @@ like TYOV, would need to change or add:
 - the limits now in `balance.gd`: slots, entries for each container, Archive size;
 - which kinds of container exist, whether a full one completes, and what giving one up keeps;
 - which traits can pay for a cost, and what death does;
-- creation steps in place of a ready-made wizard;
 - more step kinds and conditions, for lasting effects, succession and endings.
 
 Until then such a pack does not load, because its fields and kinds are unknown. A
@@ -616,7 +727,24 @@ Each gives no pack and exactly one error, unless it says otherwise. "P1E1" is
 | 54 | a copy with a ninth prompt added | load it | 9 prompts; the marker can land on 9 |
 | 55 | every `.gd` file under `scripts/` | search for the first 30 characters of each of the 22 texts | Not found |
 
-Cases 52 and 53 run in one test run, on the same scripts.
+Cases 52 and 53 run in one test run, on the same scripts. For games already begun
+when the pack changes, see cases 74 to 77 of `save-and-resume.md`.
+
+### 11.5 The questions of creation
+
+These are the loading part of the cases of `wizard-creation.md`, section 13, whose
+numbers are in the second column. A copy is a copy of the Ritual pack.
+
+| # | There | Load | Expected |
+|---|---|---|---|
+| 56 | 60 | the Ritual pack | No errors. `creation` equals the file in 7.5, with the left-out `text` of `name` as `""` and each `count` an int |
+| 57 | 62 | a copy with `[{"count": 1, "type": "magical"}, {"count": 2}]` for Skills | Loads, with both groups as written; the second has no `type` |
+| 58 | 63 | a copy whose last group in `entries` has `count` 4; then 5 | Loads; `bad_value` at `step 7 > ask 2 > count` |
+| 59 | 64 | a copy whose `entries` ask for `[{"count": 4, "entry_kind": "experiment"}]` | `bad_value` at `step 7 > ask` |
+| 60 | 65 | a copy without the `tradition` step | Loads, with 6 steps |
+| 61 | 66 | a copy with `skills` before `characters` | Loads, with the steps in that order |
+| 62 | 67 | a copy with the changes of `wizard-creation.md`, 3.3, rows 3 to 10, one at a time | The code and place in that table |
+| 63 | 68 | a copy without `creation.json` | No errors. `creation` is `null`, and a game with the ready-made wizard can be started |
 
 ## 12. Where each rule is covered
 

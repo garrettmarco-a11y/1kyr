@@ -986,3 +986,40 @@ func test_data_is_copied_in_and_out() -> String:
 	g.c.question()["options"].clear()
 	g.asks("give_up_container", _give_up_options(["rb"], "rb"))
 	return g.finish()
+
+
+# --- The state (save-and-resume.md, 2.7) ---
+
+
+## Gives a step's answers to one game that is made again before each of them, and to
+## one that is not.
+func _made_again(relationships: Dictionary, projects: Dictionary, step: Dictionary,
+		answers: Array) -> String:
+	var g := Game.new(relationships, projects)
+	var open := Game.new(relationships, projects)
+	g.play(step)
+	open.play(step)
+	for value: Variant in answers:
+		var before: Dictionary = g.c.to_data()
+		var question: Dictionary = g.c.question()
+		var data: Dictionary = JSON.parse_string(JSON.stringify(before))
+		if data["step"].has("up_to"):
+			data["step"]["up_to"] = int(data["step"]["up_to"])
+		g.c = ContainersScript.from_data(LIMITS, data)
+		for list: String in ["containers", "entries", "archive", "moved", "changed_entries"]:
+			data[list].clear()
+		data["step"].clear()
+		g.c.to_data()["entries"][0]["text"] = "Changed"
+		g.eq("state", g.c.to_data(), before)
+		g.eq("question", g.c.question(), question)
+		g.eq("answer to %s" % [value], g.say(value), open.say(value))
+		g.eq("state after %s" % [value], g.c.to_data(), open.c.to_data())
+	g.eq("no question is open", g.c.question(), {})
+	return g.finish() + open.finish()
+
+
+func test_containers_made_again_at_each_question() -> String:
+	return (_made_again({"rb": 3, "rc": 1, "rd": 1, "re": 1, "rf": 1}, {}, WRITE,
+					["experiment", "Text", "rb", "b2", _named("New")])
+			+ _made_again({"rb": 1}, {"pa": 2, "pc": 2, "pd": 0}, MOVE_TWO, ["a1", "pc", "a2", "pd"])
+			+ _made_again({"rb": 1}, {"pa": 1}, LOSE_RELATIONSHIP, ["rb", "none"]))

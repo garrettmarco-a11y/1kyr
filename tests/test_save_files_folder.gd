@@ -592,6 +592,115 @@ func test_case_101_renaming_refuses_for_one_copy() -> String:
 	return c.text()
 
 
+# --- Whether it is still the same game, and whether it was ever saved ---
+
+func test_still_the_saved_game_that_was_seen() -> String:
+	var c := Shared.Check.new()
+	var folder := Shared.Folder.new()
+	var program := Refusing.new(folder.path)
+	var none: String = program.look()["sha256"]
+	c.same("no saved game", program.is_still(none), true)
+	folder.write("game.sav.new", _bytes(1).slice(0, 30))
+	c.same("only a cut off save", program.is_still(none), true)
+	folder.remove("game.sav.new")
+
+	var other := _saved_once(folder)
+	c.same("there is one by now", program.is_still(none), false)
+	var good: String = program.look()["sha256"]
+	var before := folder.files()
+	c.same("a good one", program.is_still(good), true)
+	c.same("asked by another object", SaveFiles.new(folder.path).is_still(good), true)
+	c.same("asking changes no file", folder.files(), before)
+	# Asking is not opening: this program still does not know the file.
+	c.same("saving after asking", program.save(_data(5)), CHANGED)
+
+	other.save(_data(2))
+	c.same("changed by a second object", program.is_still(good), false)
+	c.same("its own save, but an earlier one", other.is_still(good), false)
+	c.same("seen again", program.is_still(program.look()["sha256"]), true)
+	folder.remove("game.sav")
+	c.same("deleted", program.is_still(good), false)
+	c.same("none again", program.is_still(none), true)
+	return c.text()
+
+
+func test_still_a_saved_game_that_cannot_be_read() -> String:
+	var c := Shared.Check.new()
+	for held: String in ["game.sav", "game.sav.new"]:
+		var folder := Shared.Folder.new()
+		folder.write(held, _bytes(1))
+		var program := Refusing.new(folder.path)
+		var good: String = program.look()["sha256"]
+		program.refused_names = [held]
+		var seen: String = program.look()["sha256"]
+		c.same(held + ", read before and held now", program.is_still(good), false)
+		c.same(held + ", held", program.is_still(seen), true)
+		folder.write(held, _bytes(2))
+		c.same(held + ", another file, but held", program.is_still(seen), true)
+		c.same(held + ", held is not none", program.is_still(""), false)
+		program.refused_names = []
+		c.same(held + ", can be read by now", program.is_still(seen), false)
+	return c.text()
+
+
+func test_ever_saved_in_a_new_game() -> String:
+	var c := Shared.Check.new()
+	var folder := Shared.Folder.new()
+	var program := Refusing.new(folder.path)
+	c.same("new object", program.was_ever_saved(), false)
+	program.set_aside(program.look()["sha256"])
+	c.same("nothing to put aside", program.was_ever_saved(), false)
+	program.refuses_renaming = true
+	c.same("first save", program.save(_data(1)), FAILED)
+	c.same("after a first save that failed", program.was_ever_saved(), false)
+	program.refuses_renaming = false
+	c.same("second save", program.save(_data(2)), SAVED)
+	c.same("after a second save that worked", program.was_ever_saved(), true)
+	program.refuses_renaming = true
+	c.same("third save", program.save(_data(3)), FAILED)
+	c.same("after a third save that failed", program.was_ever_saved(), true)
+	return c.text()
+
+
+func test_ever_saved_in_a_continued_game() -> String:
+	var c := Shared.Check.new()
+	var folder := Shared.Folder.new()
+	_saved_once(folder)
+	var program := Refusing.new(folder.path)
+	var seen: String = program.look()["sha256"]
+	c.same("only looked at", program.was_ever_saved(), false)
+	program.continue_game("another")
+	c.same("not continued", program.was_ever_saved(), false)
+	c.same("continued", program.continue_game(seen)["error"], "")
+	c.same("after continuing", program.was_ever_saved(), true)
+	program.refuses_renaming = true
+	c.same("save", program.save(_data(2)), FAILED)
+	c.same("after a save that failed", program.was_ever_saved(), true)
+	return c.text()
+
+
+func test_ever_saved_after_putting_aside() -> String:
+	var c := Shared.Check.new()
+	var folder := Shared.Folder.new()
+	var program := _saved_once(folder)
+	var seen: String = program.look()["sha256"]
+	c.same("another file was seen", program.set_aside("another")["error"], "save_changed")
+	c.same("nothing was put aside", program.was_ever_saved(), true)
+	program.refuses_renaming = true
+	c.same("refused", program.set_aside(seen)["error"], "set_aside_failed")
+	c.same("after a refusal", program.was_ever_saved(), true)
+	program.start_without_saving(seen)
+	c.same("started without saving", program.was_ever_saved(), false)
+	c.same("its save", program.save(_data(5)), FAILED)
+	c.same("after its save failed", program.was_ever_saved(), false)
+	program.refuses_renaming = false
+	c.same("its next save", program.save(_data(6)), SAVED)
+	c.same("after its save worked", program.was_ever_saved(), true)
+	c.same("put aside", program.set_aside(program.look()["sha256"]), _aside(2))
+	c.same("after putting aside", program.was_ever_saved(), false)
+	return c.text()
+
+
 # --- The owner's own save ---
 
 func test_case_96_no_rule_names_the_user_folder() -> String:

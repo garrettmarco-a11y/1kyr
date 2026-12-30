@@ -68,7 +68,7 @@ proposed rule stands until the owner changes it.
 - [draft] The succession steps in the draft stand, in the order written. Losing all Relationships during succession does not end the game.
 - [proposed] When a prompt says "you die", succession happens at that point and the new wizard carries out the rest of the entry. When a cost causes the death, the rest of the entry is skipped.
 - [proposed] There is one Heir at a time. Naming a new one replaces the old one, who stays as a Character.
-- 2026-12-30 [proposed] Every new wizard gets an Heir: the last step of a succession is to name a living Magical Character as Heir, or create one. (*Everlasting Life*, prompt 22, stops this. It comes in Stage 4.)
+- 2026-12-30 [owner] A new wizard does not get an Heir automatically. They start without one, and get one only when a prompt creates a Magical Character and the player makes them the Heir.
 - 2026-12-30 [proposed] A line needs two slots, one for a Project and one for a Relationship. If a succession would take a slot from a line that has two, the line ends there.
 
 ## Not yet decided
@@ -76,7 +76,7 @@ proposed rule stands until the owner changes it.
 The planner plans nothing listed here. None of it is needed for Stages 1 to 3.
 
 - **The nine endings**, prompts 68 to 76. Drafts are in `hub/reference/prompt-notes.md`.
-- **Prompts that need a rewrite or a ruling:** 12, 14, 34 and 67. See `hub/reference/prompt-notes.md`.
+- **Prompts that need a rewrite or a ruling:** 12, 14, 34 and 67. See `hub/reference/prompt-notes.md`. Also 22, second entry: it says that you "no longer automatically generate an Heir", but no wizard does.
 - **Do wizards carry a visible sign of magic**, like a TYOV Mark? The draft has nothing like it.
 - **Platforms** beyond a Windows desktop build.
 - **Can the player override the app** and edit the record sheet freely, as at a table?

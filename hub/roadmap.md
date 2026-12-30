@@ -133,12 +133,13 @@ When a wizard dies with a living Heir, in this order:
 3. **Relationships:** all are lost, with nothing saved to the Archive. The player writes two Encounters: one involving the previous wizard, then one with a Resource or another Character. They can go in the same Relationship or in two.
 4. **Projects:** the player keeps one active Project. The others are lost, with nothing saved to the Archive. The player then writes one new Experiment. If it completes a Project, step 5 is skipped.
 5. **The price:** if the previous wizard held more than one Tradition when they died, the player loses one of them. Otherwise the line loses one slot for good.
-6. **A new Heir:** the player names a living Magical Character, or creates one.
+
+The new wizard has no Heir. They get one as the first wizard could: when a prompt
+creates a Magical Character, the player may make them the Heir.
 
 Proposed rules. The documents did not settle these, so Claude suggested them on
 2026-12-30. They stand once the owner merges this section, until the owner
-changes them. Two more, on new Heirs and on the last slots, are in
-`hub/decisions.md`.
+changes them. When a shrinking line ends is in `hub/decisions.md`.
 
 - **No living Heir:** the game ends, as now. Another Magical Character cannot step in at the moment of death.
 - **Name:** the new wizard keeps the name they had as a Character. Nothing else is asked about them. A wizard without a name, such as the ready-made one, is shown as "the first wizard".
@@ -152,14 +153,16 @@ changes them. Two more, on new Heirs and on the last slots, are in
 - **Conditions in a prompt**, such as "if this completes a Project", ignore what happened during the succession.
 - **Dice and prompts:** the marker stays where it is, used prompts stay used, and the count carries on. The limit of 12 prompts is for the whole line, not for each wizard.
 - **Games begun before this stage** can still be opened and played. In them a death ends the game, as it did when they began.
-- **Practice pack:** prompts 1 to 8 never say "you die", so in a game of 12 prompts an heir may never be needed. A small pack with made-up text, kept apart from the real one and opened with a launch option, kills the wizard within the first few prompts so that the owner can try succession. It has its own save file and never touches the real one.
+- **Practice pack:** prompts 1 to 8 never say "you die", so in a game of 12 prompts an heir may never be needed. A small pack with made-up text, kept apart from the real one and opened with a launch option, kills the wizard within the first few prompts so that the owner can try succession. It then creates a Magical Character and kills the wizard again, so that a second succession can be tried. It has its own save file and never touches the real one.
 
 Acceptance (each line is something a test or a person can check):
 
 - A wizard who cannot pay a cost, with a living Heir, is succeeded. The rest of that prompt entry is skipped and the next action is a roll.
 - A pack can say "you die" as a step. The succession happens at that point, and the new wizard carries out the steps after it.
 - With no living Heir, either death ends the game. Losing the last Relationship outside a succession still ends it, Heir or not.
-- After a succession the record is exactly as the six steps say: three unchecked Skills, two new Encounters, at most one old Project, one new Experiment, and the same Resources, Characters and Archive.
+- After a succession the record is exactly as the five steps say: three unchecked Skills, two new Encounters, at most one old Project, one new Experiment, no Heir, and the same Resources, other Characters and Archive.
+- After a succession the player can make a new Magical Character the Heir when a prompt creates one, and is told that a death without an Heir ends the line.
+- A new wizard who dies before getting an Heir ends the game.
 - Losing every Relationship during a succession does not end the game.
 - A wizard with two Traditions costs the line one of them and no slot. A wizard with one or none costs it a slot and no Tradition. An Experiment that completes a Project costs it neither.
 - A lost slot stays lost for every later wizard, and the record sheet shows how many the line has.

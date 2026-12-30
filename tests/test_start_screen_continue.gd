@@ -278,6 +278,20 @@ func test_a_save_that_fails() -> String:
 	return p.finish()
 
 
+## Saving fails for a while in the middle of a game, and then works again.
+func test_a_game_closed_after_saving_works_again() -> String:
+	var p := Shared.Play.new(Shared.RITUAL, 5)
+	for i in 12:
+		if i == 4:
+			p.disk.make_folder("game.sav.new")
+		elif i == 11:
+			p.disk.remove("game.sav.new")
+		p.eq("action %d" % i, _act(p), true)
+		p.eq("SaveLine after action %d" % i, p.node("SaveLine") != null, i >= 4 and i < 11)
+	p = _come_back(p)
+	return p.finish()
+
+
 ## The line that promises to save is not shown while that is not true.
 func test_the_first_save_fails() -> String:
 	var disk := Shared.Folder.new()

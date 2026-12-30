@@ -21,6 +21,10 @@ extends RefCounted
 ## A question has the form in prompts-and-movement.md 10.1 and 10.2, except for
 ## "step", which only the caller knows. Answers are the option's text; the text
 ## itself for write_entry; {"option": "new", "name": ...} for a new container.
+##
+## to_data() hands out the whole state as plain data, the open question and a
+## container half given up included, and Containers.from_data() makes a Containers
+## from it that goes on the same. The fields are in save-and-resume.md, 2.7.
 
 const PROJECT := "project"
 const RELATIONSHIP := "relationship"
@@ -71,6 +75,51 @@ func _init(limits: Dictionary, relationships: Array = [], projects: Array = []) 
 	_limits = limits.duplicate()
 	_add_starting(RELATIONSHIP, relationships)
 	_add_starting(PROJECT, projects)
+
+
+## Makes a Containers again from what to_data() gave. Asks nothing anew.
+static func from_data(limits: Dictionary, data: Dictionary) -> Containers:
+	var made := Containers.new(limits)
+	for container: Dictionary in data["containers"]:
+		made._containers[container["id"]] = container.duplicate(true)
+	for entry: Dictionary in data["entries"]:
+		made._entries[entry["id"]] = entry.duplicate(true)
+	made._over_reason = data["over_reason"]
+	made._asking = data["asking"]
+	made._step = data["step"].duplicate(true)
+	made._entry_kind = data["entry_kind"]
+	made._entry_id = data["entry_id"]
+	made._giving_up = data["giving_up"]
+	made._saving = data["saving"]
+	# Lists that come from a file are untyped, and assign() takes them all the same.
+	made._archive.assign(data["archive"])
+	made._moved.assign(data["moved"])
+	made._changed_entries.assign(data["changed_entries"])
+	made._changed_containers.assign(data["changed_containers"])
+	made._completed.assign(data["completed"])
+	made._just_completed.assign(data["just_completed"])
+	return made
+
+
+## The whole state as plain data, as a copy. What is left over from a finished
+## step is in it as it stands.
+func to_data() -> Dictionary:
+	var data := record()
+	data.merge({
+		"over_reason": _over_reason,
+		"asking": _asking,
+		"step": _step.duplicate(true),
+		"entry_kind": _entry_kind,
+		"entry_id": _entry_id,
+		"giving_up": _giving_up,
+		"saving": _saving,
+		"moved": _moved.duplicate(),
+		"changed_entries": _changed_entries.duplicate(),
+		"changed_containers": _changed_containers.duplicate(),
+		"completed": _completed.duplicate(),
+		"just_completed": _just_completed.duplicate(),
+	})
+	return data
 
 
 ## Everything on the record in every state, in the order made, as a copy:

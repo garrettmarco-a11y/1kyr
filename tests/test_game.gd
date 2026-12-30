@@ -1501,6 +1501,25 @@ func test_a_new_heir() -> String:
 	return p.finish()
 
 
+# --- Starting with a wizard, lines and limits ---
+
+
+func test_a_wizard_lines_and_limits_can_be_given() -> String:
+	var pack := _pack({1: [[WRITE_ENCOUNTER]]}, _wizard(["sm"], {"ra": 1}))
+	var line := {"turn": 0, "prompt": 0, "entry": 0, "id": "rb1", "kind": "encounter", "text": "Old."}
+	var p := Play.new(pack)
+	p.g = GameScript.new(pack, p.rng, _wizard(["tg"], {"rb": 1}), [line], {"ENTRY_TEXT_MAX_LENGTH": 3})
+	p.eq("traits", p.g.record()["traits"].map(func(item: Dictionary) -> String: return item["id"]), ["tg"])
+	p.roll()
+	p.refuses("Four", "text_too_long")
+	p.say("New")
+	p.eq("lines", p.g.history().map(func(written: Dictionary) -> Array:
+			return [written["turn"], written["text"]]), [[0, "Old."], [1, "New"]])
+	# A limit that is not given is that of balance.gd.
+	p.eq("slots", p.g.limits()["MAX_ACTIVE_CONTAINERS"], Balance.MAX_ACTIVE_CONTAINERS)
+	return p.finish()
+
+
 # --- The script itself ---
 
 

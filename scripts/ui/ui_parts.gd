@@ -1,13 +1,17 @@
 class_name UiParts
 extends RefCounted
-## The plain controls the areas of the play screen are made of, and how they
-## answer to the keyboard (hub/specs/play-screen.md, sections 2.1 and 11).
+## The plain controls the areas of the play screen and the creation screen are made
+## of, and how they answer to the keyboard (hub/specs/play-screen.md, sections 2.1,
+## 7.3 and 11).
 ## Static functions only.
 
 const GAP := 6
 const INDENT := RecordSheet.INDENT
 ## How far one press of Up or Down scrolls an area.
 const SCROLL_STEP := 40
+## The height of the writing box, and the width of the labels beside the controls.
+const WRITING_LINES := 4
+const LABEL_WIDTH := 90
 
 
 # --- Text ---
@@ -94,6 +98,118 @@ static func _press_by_key(event: InputEvent, pressed_button: Button) -> void:
 	if event.is_action_pressed("ui_accept"):
 		pressed_button.accept_event()
 		pressed_button.pressed.emit()
+
+
+# --- Forms ---
+
+
+## A control with its label beside it.
+static func labelled(text: String, control: Control) -> HBoxContainer:
+	var label := Label.new()
+	label.text = text
+	label.custom_minimum_size.x = LABEL_WIDTH
+	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := HBoxContainer.new()
+	row.add_child(label)
+	row.add_child(control)
+	return row
+
+
+## A box for a name. Give it to send_from_name_box() too.
+static func name_box() -> LineEdit:
+	var box := LineEdit.new()
+	box.name = "NameBox"
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	link_arrows([box])
+	return box
+
+
+## A box for longer text. Give it to send_from_writing_box() too.
+static func writing_box() -> TextEdit:
+	var box := TextEdit.new()
+	box.name = "WritingBox"
+	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	box.tab_input_mode = false
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	link_arrows([box])
+	# The size of the text is only known in the tree.
+	box.ready.connect(_fit_writing_box.bind(box))
+	return box
+
+
+static func _fit_writing_box(box: TextEdit) -> void:
+	var frame := box.get_theme_stylebox("normal").get_minimum_size().y
+	box.custom_minimum_size.y = WRITING_LINES * box.get_line_height() + frame
+
+
+## The line under a writing box: a hint, if there is one, and the count, which
+## follows the text.
+static func count_row(box: TextEdit, longest: int, hint: String = "") -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", GAP)
+	if hint != "":
+		var label := Label.new()
+		label.text = hint
+		label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(label)
+	var count := line(Wording.character_count(box.text, longest))
+	count.name = "CharacterCount"
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(count)
+	var recount := func() -> void: count.text = Wording.character_count(box.text, longest)
+	# Unlike text_changed, this does not wait for the end of the frame.
+	box.lines_edited_from.connect(recount.unbind(2))
+	box.text_set.connect(recount)
+	return row
+
+
+## Fills a container with radio buttons, none of them chosen, and returns their
+## group. choices maps the value each one sends to its text.
+static func add_radio_buttons(holder: Container, choices: Dictionary) -> ButtonGroup:
+	var group := ButtonGroup.new()
+	var buttons: Array[Control] = []
+	for value: String in choices:
+		var made := tick_box(choices[value], group)
+		made.set_meta("answer", value)
+		holder.add_child(made)
+		buttons.append(made)
+	link_arrows(buttons)
+	return group
+
+
+## The value of the radio button that is chosen, or "" if none is.
+static func chosen(group: ButtonGroup) -> String:
+	var pressed_button := group.get_pressed_button()
+	return "" if pressed_button == null else pressed_button.get_meta("answer")
+
+
+## Enter in the name box does the same as the form's button, and Esc nothing.
+static func send_from_name_box(box: LineEdit, send: Callable) -> void:
+	box.gui_input.connect(_on_name_box_key.bind(box, send))
+
+
+## Ctrl+Enter in the writing box does the same as the form's button.
+static func send_from_writing_box(box: TextEdit, send: Callable) -> void:
+	box.gui_input.connect(_on_writing_box_key.bind(box, send))
+
+
+static func _on_name_box_key(event: InputEvent, box: LineEdit, send: Callable) -> void:
+	if event.is_action("ui_text_submit"):
+		box.accept_event()
+		if event.is_action_pressed("ui_text_submit"):
+			send.call()
+	elif event.is_action("ui_cancel"):
+		# Godot would stop the editing and leave the box deaf to typing.
+		box.accept_event()
+
+
+static func _on_writing_box_key(event: InputEvent, box: TextEdit, send: Callable) -> void:
+	var key := event as InputEventKey
+	if key != null and key.ctrl_pressed and key.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+		box.accept_event()
+		if key.pressed and not key.echo:
+			send.call()
 
 
 # --- Moving the focus ---

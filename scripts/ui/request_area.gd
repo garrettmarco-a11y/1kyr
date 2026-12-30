@@ -18,8 +18,6 @@ signal went_back
 signal end_confirmed(answer: Variant)
 
 const NOBODY := "none"
-const WRITING_LINES := 4
-const LABEL_WIDTH := 90
 const OUTLINE_ROOM := 4
 const ERROR_COLOR := Color(1.0, 0.65, 0.6)
 
@@ -188,22 +186,23 @@ func _add_new_trait_form(request: Dictionary, words: Dictionary) -> void:
 		tick.name = "HeirBox" if is_character else "StationaryBox"
 		tick.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_content.add_child(tick)
-		_add_lone_control(tick)
+		UiParts.link_arrows([tick])
+		_controls.append(tick)
 	if words["tick_note"] != "":
 		_content.add_child(UiParts.line(words["tick_note"], 1))
 
 	var send := func() -> void:
 		var answer := {"name": name_box.text}
 		# What was not chosen is left out, and the rules say what is missing.
-		if type != null and type.get_pressed_button() != null:
-			answer["type"] = type.get_pressed_button().get_meta("answer")
-		if disposition != null and disposition.get_pressed_button() != null:
-			answer["disposition"] = disposition.get_pressed_button().get_meta("answer")
+		if type != null and UiParts.chosen(type) != "":
+			answer["type"] = UiParts.chosen(type)
+		if disposition != null and UiParts.chosen(disposition) != "":
+			answer["disposition"] = UiParts.chosen(disposition)
 		if tick != null:
 			answer["is_heir" if is_character else "stationary"] = tick.button_pressed
 		answered.emit(answer)
 	_add_send_button(words["button"], send)
-	name_box.gui_input.connect(_on_name_box_key.bind(name_box, send))
+	UiParts.send_from_name_box(name_box, send)
 
 
 func _add_new_container_form(words: Dictionary) -> void:
@@ -211,38 +210,18 @@ func _add_new_container_form(words: Dictionary) -> void:
 	var send := func() -> void:
 		answered.emit({"option": Containers.NEW, "name": name_box.text})
 	_add_send_button(words["button"], send).set_meta("answer", Containers.NEW)
-	name_box.gui_input.connect(_on_name_box_key.bind(name_box, send))
+	UiParts.send_from_name_box(name_box, send)
 
 
 func _add_writing_form(words: Dictionary, longest: int) -> void:
-	var box := TextEdit.new()
-	box.name = "WritingBox"
-	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	box.tab_input_mode = false
-	_add_labelled("Sentence", box)
-	_add_lone_control(box)
-	var frame := box.get_theme_stylebox("normal").get_minimum_size().y
-	box.custom_minimum_size.y = WRITING_LINES * box.get_line_height() + frame
-
-	var hint := Label.new()
-	hint.text = "One sentence is enough."
-	hint.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var count := UiParts.line(Wording.character_count("", longest))
-	count.name = "CharacterCount"
-	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var under := HBoxContainer.new()
-	under.add_theme_constant_override("separation", UiParts.GAP)
-	under.add_child(hint)
-	under.add_child(count)
-	_content.add_child(under)
-	var recount := func() -> void: count.text = Wording.character_count(box.text, longest)
-	# Unlike text_changed, this does not wait for the end of the frame.
-	box.lines_edited_from.connect(recount.unbind(2))
-	box.text_set.connect(recount)
+	var box := UiParts.writing_box()
+	_content.add_child(UiParts.labelled("Sentence", box))
+	_controls.append(box)
+	_content.add_child(UiParts.count_row(box, longest, "One sentence is enough."))
 
 	var send := func() -> void: answered.emit(box.text)
 	_add_send_button(words["button"], send)
-	box.gui_input.connect(_on_writing_box_key.bind(box, send))
+	UiParts.send_from_writing_box(box, send)
 
 
 func _add_send_button(text: String, action: Callable) -> Button:
@@ -252,67 +231,20 @@ func _add_send_button(text: String, action: Callable) -> Button:
 
 
 func _add_name_box() -> LineEdit:
-	var box := LineEdit.new()
-	box.name = "NameBox"
-	_add_labelled("Name", box)
-	_add_lone_control(box)
+	var box := UiParts.name_box()
+	_content.add_child(UiParts.labelled("Name", box))
+	_controls.append(box)
 	return box
 
 
 ## Radio buttons with none chosen; or only a text, and null, if the step fixes it.
 func _add_choice(node_name: String, label: String, choices: Dictionary, fixed: String) -> ButtonGroup:
 	if fixed != "":
-		_add_labelled(label, UiParts.line(choices[fixed]))
+		_content.add_child(UiParts.labelled(label, UiParts.line(choices[fixed])))
 		return null
-	var group := ButtonGroup.new()
 	var holder := HFlowContainer.new()
 	holder.name = node_name
-	_add_labelled(label, holder)
-	var buttons: Array[Control] = []
-	for value: String in choices:
-		var made := UiParts.tick_box(choices[value], group)
-		made.set_meta("answer", value)
-		holder.add_child(made)
-		buttons.append(made)
-	UiParts.link_arrows(buttons)
-	_controls.append_array(buttons)
+	_content.add_child(UiParts.labelled(label, holder))
+	var group := UiParts.add_radio_buttons(holder, choices)
+	_controls.append_array(holder.get_children())
 	return group
-
-
-func _add_labelled(text: String, control: Control) -> void:
-	var label := Label.new()
-	label.text = text
-	label.custom_minimum_size.x = LABEL_WIDTH
-	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var row := HBoxContainer.new()
-	row.add_child(label)
-	row.add_child(control)
-	_content.add_child(row)
-
-
-## A control the arrow keys do not leave.
-func _add_lone_control(control: Control) -> void:
-	UiParts.link_arrows([control])
-	_controls.append(control)
-
-
-# --- Keys in the boxes ---
-
-
-func _on_name_box_key(event: InputEvent, box: LineEdit, send: Callable) -> void:
-	if event.is_action("ui_text_submit"):
-		box.accept_event()
-		if event.is_action_pressed("ui_text_submit"):
-			send.call()
-	elif event.is_action("ui_cancel"):
-		# Godot would stop the editing and leave the box deaf to typing.
-		box.accept_event()
-
-
-func _on_writing_box_key(event: InputEvent, box: TextEdit, send: Callable) -> void:
-	var key := event as InputEventKey
-	if key != null and key.ctrl_pressed and key.keycode in [KEY_ENTER, KEY_KP_ENTER]:
-		box.accept_event()
-		if key.pressed and not key.echo:
-			send.call()

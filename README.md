@@ -16,8 +16,8 @@ game's prompt text.
 
 ## What you can play now
 
-An early version: a ready-made wizard, the first eight prompts and a full record
-sheet. A game ends after 12 prompts, if your wizard lasts that long, and then
+An early version: make your own wizard or take the ready-made one, then play the
+first eight prompts with a full record sheet. A game ends after 12 prompts, if your wizard lasts that long, and then
 shows everything you wrote. The game saves by itself, and you can close it and
 continue later. The
 [roadmap](hub/roadmap.md) lists what comes next, and the

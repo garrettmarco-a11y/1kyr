@@ -22,8 +22,25 @@ extends RefCounted
 ## "asked" on a choice, optional or condition covers the steps inside it too. A
 ## Character created only to be killed gives a "create" and then a "kill".
 ##
-## Everything handed out is a copy. The pack is never changed, so starting over
-## means making a new Game from it.
+## Starting: Game.new(pack, rng) plays the pack's own wizard. Three more arguments
+## may follow, and an empty one means the same as leaving it out:
+##   wizard          played in place of pack["wizard"], with the same fields
+##   starting_lines  what the history begins with (wizard-creation.md, 9.4). They
+##                   are not counted, so the first line written in play has turn 1
+##   limits          numbers keyed by the constant names of Balance. One left out
+##                   has Balance's value; one the game does not use is only kept
+## wizard() and limits() hand back what the game plays with.
+##
+## Saving: to_data() hands out the whole state between two actions as plain data,
+## the object "game" of save-and-resume.md, 2.4. It holds only dictionaries, lists,
+## text, ints, true and false. Game.from_data(pack, rng, wizard, limits, data) makes
+## a game from it that goes on exactly like the first. Numbers that were in a file
+## must be ints again before that, and the data is trusted, not checked. The pack,
+## wizard, limits, and the generator's seed and state are the caller's to keep.
+##
+## Everything handed out is a copy and everything passed in is copied, but for the
+## generator. The pack is never changed, so starting over means making a new Game
+## from it.
 
 const READY_TO_ROLL := "ready_to_roll"
 const ANSWERING := "answering"
@@ -53,9 +70,30 @@ const _TRAIT_FIELDS := {
 	"name": TYPE_STRING, "type": TYPE_STRING, "disposition": TYPE_STRING,
 	"stationary": TYPE_BOOL, "is_heir": TYPE_BOOL,
 }
+## The limits that concern play, for a game that is not given its own.
+const _DEFAULT_LIMITS := {
+	"TRAIT_NAME_MIN_LENGTH": Balance.TRAIT_NAME_MIN_LENGTH,
+	"TRAIT_NAME_MAX_LENGTH": Balance.TRAIT_NAME_MAX_LENGTH,
+	"MAX_ACTIVE_CONTAINERS": Balance.MAX_ACTIVE_CONTAINERS,
+	"MAX_ENTRIES_PER_CONTAINER": Balance.MAX_ENTRIES_PER_CONTAINER,
+	"MAX_ARCHIVE_ENTRIES": Balance.MAX_ARCHIVE_ENTRIES,
+	"COMPLETION_UNCHECKS": Balance.COMPLETION_UNCHECKS,
+	"CONTAINER_NAME_MIN_LENGTH": Balance.CONTAINER_NAME_MIN_LENGTH,
+	"CONTAINER_NAME_MAX_LENGTH": Balance.CONTAINER_NAME_MAX_LENGTH,
+	"ENTRY_TEXT_MIN_LENGTH": Balance.ENTRY_TEXT_MIN_LENGTH,
+	"ENTRY_TEXT_MAX_LENGTH": Balance.ENTRY_TEXT_MAX_LENGTH,
+	"FORWARD_DIE_SIDES": Balance.FORWARD_DIE_SIDES,
+	"BACK_DIE_SIDES": Balance.BACK_DIE_SIDES,
+}
 
+# What the game was made with. None of it changes.
+var _rng: RandomNumberGenerator
 var _prompts: Array
+var _wraps: bool
 var _prompt_limit: Variant  # an int, or null for no limit
+var _wizard: Dictionary
+var _limits: Dictionary
+
 var _traits: Traits
 var _containers: Containers
 var _movement: Movement
@@ -64,7 +102,7 @@ var _state := READY_TO_ROLL
 var _request := {}
 var _count := 0
 var _history := []
-var _summary := {}
+var _ending := {}  # the summary without its history and record
 var _events := []
 
 # The visit to a prompt entry.
@@ -91,30 +129,60 @@ var _unchecks_left := 0
 var _after_uncheck := {}  # the Containers result to go on with
 
 
-## pack is the "pack" value from PackLoader.load_pack().
-func _init(pack: Dictionary, rng: RandomNumberGenerator) -> void:
+## pack is the "pack" value from PackLoader.load_pack(). The others are described
+## at the top. All of them are copied, but for the generator.
+func _init(pack: Dictionary, rng: RandomNumberGenerator, wizard: Dictionary = {},
+		starting_lines: Array = [], limits: Dictionary = {}) -> void:
+	_rng = rng
 	_prompts = pack["prompts"].duplicate(true)
+	_wraps = pack["wraps"]
 	_prompt_limit = pack["prompt_limit"]
-	var wizard: Dictionary = pack["wizard"]
-	_traits = Traits.new({
-		"TRAIT_NAME_MIN_LENGTH": Balance.TRAIT_NAME_MIN_LENGTH,
-		"TRAIT_NAME_MAX_LENGTH": Balance.TRAIT_NAME_MAX_LENGTH,
-	}, wizard)
-	_containers = Containers.new({
-		"MAX_ACTIVE_CONTAINERS": Balance.MAX_ACTIVE_CONTAINERS,
-		"MAX_ENTRIES_PER_CONTAINER": Balance.MAX_ENTRIES_PER_CONTAINER,
-		"MAX_ARCHIVE_ENTRIES": Balance.MAX_ARCHIVE_ENTRIES,
-		"CONTAINER_NAME_MIN_LENGTH": Balance.CONTAINER_NAME_MIN_LENGTH,
-		"CONTAINER_NAME_MAX_LENGTH": Balance.CONTAINER_NAME_MAX_LENGTH,
-		"ENTRY_TEXT_MIN_LENGTH": Balance.ENTRY_TEXT_MIN_LENGTH,
-		"ENTRY_TEXT_MAX_LENGTH": Balance.ENTRY_TEXT_MAX_LENGTH,
-	}, wizard["relationships"], wizard["projects"])
-	var entry_counts := _prompts.map(
-			func(prompt: Dictionary) -> int: return prompt["entries"].size())
-	_movement = Movement.new(entry_counts, pack["wraps"], rng, {
-		"FORWARD_DIE_SIDES": Balance.FORWARD_DIE_SIDES,
-		"BACK_DIE_SIDES": Balance.BACK_DIE_SIDES,
-	})
+	_wizard = (pack["wizard"] if wizard.is_empty() else wizard).duplicate(true)
+	_limits = limits.merged(_DEFAULT_LIMITS)
+	_history = starting_lines.duplicate(true)
+	_traits = Traits.new(_limits, _wizard)
+	_containers = Containers.new(_limits, _wizard["relationships"], _wizard["projects"])
+	_movement = Movement.new(_entry_counts(), _wraps, rng, _limits)
+
+
+## Makes a game again from what to_data() gave, with the pack, wizard and limits it
+## was playing with. Runs no step, asks nothing anew and draws nothing. The caller
+## sets the generator's seed and then its state, before or after this.
+static func from_data(pack: Dictionary, rng: RandomNumberGenerator, wizard: Dictionary,
+		limits: Dictionary, data: Dictionary) -> RefCounted:
+	var made := new(pack, rng, wizard, [], limits)
+	made._take(data.duplicate(true))
+	return made
+
+
+func _take(data: Dictionary) -> void:
+	_state = data["state"]
+	_request = data["request"]
+	_count = data["count"]
+	_history = data["history"]
+	_ending = data["ending"]
+	var visit: Dictionary = data["visit"]
+	_entry = visit["entry"]
+	_position = visit["position"]
+	_closing = visit["closing"]
+	_entry_created = visit["entry_created"]
+	_project_completed = visit["project_completed"]
+	_magical_character_killed = visit["magical_character_killed"]
+	# A list that comes from a file is untyped, and assign() takes it all the same.
+	_lists.assign(data["lists"])
+	_step = data["step"]
+	_asked = data["asked"]
+	var completion: Dictionary = data["completion"]
+	_completed_id = completion["project_id"]
+	_unchecks_left = completion["unchecks_left"]
+	_after_uncheck = completion["then"]
+	_movement = Movement.from_data(_entry_counts(), _wraps, _rng, _limits, data["movement"])
+	_traits = Traits.from_data(_limits, data["traits"])
+	_containers = Containers.from_data(_limits, data["containers"])
+
+
+func _entry_counts() -> Array:
+	return _prompts.map(func(prompt: Dictionary) -> int: return prompt["entries"].size())
 
 
 # --- Reading ---
@@ -147,7 +215,7 @@ func count() -> int:
 	return _count
 
 
-## Every sentence the player wrote, oldest first.
+## Every sentence the player wrote, oldest first, after the starting lines.
 func history() -> Array:
 	return _history.duplicate(true)
 
@@ -160,7 +228,50 @@ func can_die_of_age() -> Array:
 
 ## Why and how the game ended, or {} before the end.
 func summary() -> Dictionary:
-	return _summary.duplicate(true)
+	if _ending.is_empty():
+		return {}
+	return _ending.duplicate(true).merged({"history": history(), "record": record()})
+
+
+## The wizard the game started from, whole.
+func wizard() -> Dictionary:
+	return _wizard.duplicate(true)
+
+
+## The limits this game plays with, keyed by constant name.
+func limits() -> Dictionary:
+	return _limits.duplicate()
+
+
+## The whole state as plain data, for from_data(). What is left over from a
+## finished step or visit is in it as it stands.
+func to_data() -> Dictionary:
+	return {
+		"state": _state,
+		"request": request(),
+		"count": _count,
+		"history": history(),
+		"ending": _ending.duplicate(true),
+		"visit": {
+			"entry": _entry,
+			"position": _position,
+			"closing": _closing,
+			"entry_created": _entry_created,
+			"project_completed": _project_completed,
+			"magical_character_killed": _magical_character_killed,
+		},
+		"lists": _lists.duplicate(true),
+		"step": _step.duplicate(true),
+		"asked": _asked,
+		"completion": {
+			"project_id": _completed_id,
+			"unchecks_left": _unchecks_left,
+			"then": _after_uncheck.duplicate(true),
+		},
+		"movement": _movement.to_data(),
+		"traits": _traits.to_data(),
+		"containers": _containers.to_data(),
+	}
 
 
 # --- Actions ---
@@ -299,14 +410,12 @@ func _end(reason: String, cause: Dictionary = {}) -> void:
 	_request = {}
 	_lists.clear()
 	_traits.end_game()
-	_summary = {
+	_ending = {
 		"reason": reason,
 		"cause": cause,
 		"prompt": marker() if part_way else 0,
 		"entry": _entry if part_way else 0,
 		"count": _count,
-		"history": history(),
-		"record": record(),
 	}
 
 
@@ -604,7 +713,7 @@ func _answer_containers(value: Variant) -> String:
 	# One answer places one entry, so it completes at most one Project.
 	_completed_id = result["just_completed"][0]
 	_add_container_event(_completed_id, "completed")
-	_unchecks_left = Balance.COMPLETION_UNCHECKS
+	_unchecks_left = _limits["COMPLETION_UNCHECKS"]
 	_after_uncheck = result
 	_ask_uncheck()
 	return ""

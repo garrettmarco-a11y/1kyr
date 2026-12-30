@@ -746,3 +746,27 @@ func test_lists_handed_out_are_copies() -> String:
 	t.offer(CHECK).clear()
 	t.can_die_of_age().clear()
 	return _eq("traits", t.all_traits(), before)
+
+
+# --- The state (save-and-resume.md, 2.6) ---
+
+
+func test_traits_made_again_go_on_the_same() -> String:
+	var t = _make("SM checked, SG lost, RM stationary, T, A neutral mundane dead, C friendly magical heir")
+	t.carry_out(GAIN_S_MAGICAL, {"name": "Hum"})
+	var data: Dictionary = t.to_data()
+	var before := data.duplicate(true)
+	var problems := _eq("fields", data.keys(), ["list", "last_numbers", "over"])
+	problems += _eq("numbers", data["last_numbers"],
+			{"skill": 1, "resource": 0, "tradition": 0, "character": 0})
+	var again = TraitsScript.from_data(LIMITS, data)
+	data["list"][0]["name"] = "Changed"
+	data["list"].clear()
+	data["last_numbers"]["skill"] = 7
+	problems += _eq("the first", t.to_data(), before) + _eq("the second", again.to_data(), before)
+	for each in [t, again]:
+		problems += _eq("next id", each.carry_out(GAIN_S_MAGICAL, {"name": "Row"})["id"], "skill_2")
+	problems += _eq("both", again.to_data(), t.to_data())
+	again.end_game()
+	problems += _eq("the first is not over", t.is_over(), false)
+	return problems + _eq("over", TraitsScript.from_data(LIMITS, again.to_data()).is_over(), true)

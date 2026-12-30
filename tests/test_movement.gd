@@ -295,3 +295,34 @@ func _result(dice: Array, from: int, shown: Array, marks: Dictionary) -> Diction
 
 func _same(actual: Variant, expected: Variant) -> String:
 	return "" if actual == expected else "expected %s, got %s" % [expected, actual]
+
+
+# --- The state (save-and-resume.md, 2.5) ---
+
+
+func test_a_movement_made_again_goes_on_the_same() -> String:
+	var limits := {"FORWARD_DIE_SIDES": 4, "BACK_DIE_SIDES": 6}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var first := Movement.new(SHAPE, true, rng, limits)
+	first.roll()
+	first.roll()
+	var data := first.to_data()
+	var before := data.duplicate(true)
+	var other_rng := RandomNumberGenerator.new()
+	other_rng.seed = rng.seed
+	other_rng.state = rng.state
+	# As from a file, the list is untyped.
+	var from_file := {"marker": data["marker"], "used": [] + data["used"]}
+	var second := Movement.from_data(SHAPE, true, other_rng, limits, from_file)
+	if other_rng.state != rng.state:
+		return "making it again drew from the generator"
+	data["used"].fill(9)
+	from_file["used"].fill(9)
+	var problem := _same([first.to_data(), second.to_data()], [before, before])
+	for i: int in 10:
+		if problem == "":
+			problem = _same(second.roll(), first.roll())
+	if problem == "":
+		problem = _same(second.to_data(), first.to_data())
+	return problem if problem != "" else _same(second.roll_known(5, 1), {"error": "bad_roll"})

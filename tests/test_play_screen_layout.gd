@@ -1,7 +1,8 @@
 extends RefCounted
-## Case 30 of hub/specs/play-screen.md, section 13.2: the areas at the smallest
-## and the launch size, with names and entries as long as they can be, without a
-## space in them. Also the sizes of text in 2.1.
+## Cases 30 and 90 of hub/specs/play-screen.md, section 13.2: the areas at the
+## smallest and the launch size, with names and entries as long as they can be,
+## without a space in them; and the same under the longest line about a failed save.
+## Also the sizes of text in 2.1.
 
 const Shared := preload("res://tests/test_play_screen.gd")
 const WRITE_ENCOUNTER := Shared.WRITE_ENCOUNTER
@@ -42,6 +43,9 @@ func _measure(p: Shared.Play, areas: Array, when: String) -> void:
 				p.eq("%s overlaps %s %s" % [areas[i], other, place],
 						rect.intersects(p.node(other).get_global_rect()), false)
 			_measure_inside(p, area, rect, place)
+			if areas[i] == "SaveLine":
+				_measure_text(p, area, place)
+				p.eq("at most two lines %s" % place, area.get_line_count() <= 2, true)
 		var left := p.node(areas[-2]).get_global_rect().size.x
 		var right := p.node("RecordSheet").get_global_rect().size.x
 		p.eq("the columns are equal %s" % place, absf(left - right) <= 1.0, true)
@@ -102,7 +106,17 @@ func _wrapped_width(shown: Control, width: float) -> float:
 
 
 func test_case_30_every_state_at_both_sizes() -> String:
-	var playing := ["TopBar", "RollArea", "PromptArea", "RequestArea", "RecordSheet"]
+	return await _every_state(false)
+
+
+func test_case_90_the_same_with_the_longest_save_line() -> String:
+	return await _every_state(true)
+
+
+## Also LeaveQuestion if saving fails.
+func _every_state(saving_fails: bool) -> String:
+	var above := ["TopBar", "SaveLine"] if saving_fails else ["TopBar"]
+	var playing := above + ["RollArea", "PromptArea", "RequestArea", "RecordSheet"]
 	var steps := [
 		{"kind": "check_skill"},
 		{"kind": "create_character"},
@@ -115,6 +129,17 @@ func test_case_30_every_state_at_both_sizes() -> String:
 		{"kind": "lose_container", "container_kind": "relationship"},
 	]
 	var p := Shared.Play.new(Shared.one_prompt([[WRITE_ENCOUNTER], steps], _long_wizard()))
+	if saving_fails:
+		# Another program changes the file, and the next action finds that out.
+		p.disk.write("game.sav", PackedByteArray([1, 2, 3]))
+		p.press("AgeButton")
+		p.pick("dana")
+		var longest := ""
+		for line: String in [StartWording.save_failure_line("save_failed", true),
+				StartWording.save_failure_line("save_failed", false),
+				StartWording.save_failure_line("save_changed", true)]:
+			longest = line if line.length() > longest.length() else longest
+		p.eq("SaveLine", p.lines("TopBar").size() == 3 and p.node("SaveLine").text == longest, true)
 	await _measure(p, playing, "ready to roll")
 	p.press("AgeButton")
 	await _measure(p, playing, "who died of age")
@@ -156,11 +181,26 @@ func test_case_30_every_state_at_both_sizes() -> String:
 	p.eq("state", p.screen.game.state(), "game_over")
 	if not p.problems.is_empty():
 		return p.finish()
-	await _measure(p, ["TopBar", "EndArea", "RecordSheet"], "at the end")
-	var end := p.node("EndArea").get_global_rect()
-	for part: String in ["HistoryList", "StartOverButton"]:
-		p.eq(part + " is in view", end.encloses(p.node(part).get_global_rect()), true)
+	await _measure_end(p, above, "EndArea", ["HistoryList", "StartOverButton"])
+	if saving_fails:
+		p.press("StartOverButton")
+		await _measure_end(p, above, "LeaveQuestion", ["QuestionText", "GoBackButton", "LeaveButton"])
+		p.press("GoBackButton")
+		await _measure_end(p, above, "EndArea", ["HistoryList", "StartOverButton"])
 	return p.finish()
+
+
+func _measure_end(p: Shared.Play, above: Array, area: String, parts: Array) -> void:
+	await _measure(p, above + [area, "RecordSheet"], "at the end in " + area)
+	# At both sizes, for _measure() leaves the screen at the larger one.
+	for size: Vector2 in SIZES:
+		p.screen.size = size
+		await p.frame()
+		await p.frame()
+		var whole := p.node(area).get_global_rect()
+		for part: String in parts:
+			p.eq("%s is in view at %s" % [part, size],
+					whole.encloses(p.node(part).get_global_rect()), true)
 
 
 ## Only a text with a word that is too long is broken inside its words.

@@ -82,16 +82,19 @@ class Show:
 	var kept := []
 	var begun := []
 	var numbers := []
+	## The ids that came with question_opened.
+	var opened := []
 
 	func _init(session: Data.Session, limits: Dictionary = Data.LIMITS,
-			size: Vector2 = Vector2(1280, 720)) -> void:
+			size: Vector2 = Vector2(1280, 720), reread_entries: bool = false) -> void:
 		problems = session.problems
 		c = session.c
-		screen = CreationScreen.new(c, limits)
+		screen = CreationScreen.new(c, limits, reread_entries)
 		screen.theme = Theme.new()
 		screen.theme.default_font_size = 16
 		screen.size = size
 		screen.answer_accepted.connect(func(result: Dictionary) -> void: kept.append(result))
+		screen.question_opened.connect(func(id: String) -> void: opened.append(id))
 		screen.begun.connect(func(result: Dictionary) -> void: begun.append(result))
 		screen.question_shown.connect(func(text: String) -> void: numbers.append(text))
 		root().add_child(screen)
@@ -159,6 +162,25 @@ class Show:
 						func(b: Button) -> bool: return b.button_pressed).map(
 						func(b: Button) -> String: return b.get_meta("answer"))
 		return found
+
+	## The buttons of AnswerList, from top to bottom.
+	func rows() -> Array:
+		return node("AnswerList").find_children("*", "Button", true, false)
+
+	## The button that opens a question, or null.
+	func row(id: String) -> Button:
+		for button: Button in rows():
+			if button.get_meta("answer") == id:
+				return button
+		return null
+
+	## Where Tab leads after the form, or at the look over all of it (18.8).
+	func after_form() -> Array:
+		var found := [node("SendButton"), node("BackButton"), node("QuestionArea"),
+				node("TraitArea"), node("AnswerList")]
+		if node("ReviewText") != null:
+			found.push_front(found.pop_at(2))
+		return found.filter(func(part: Control) -> bool: return part != null) + rows()
 
 	# Acting.
 
@@ -241,13 +263,13 @@ class Show:
 	func refused(line: String) -> void:
 		var draft := c.draft()
 		var before := held()
-		var had := [kept.size(), begun.size(), numbers.size()]
+		var had := [kept.size(), begun.size(), numbers.size(), opened.size()]
 		send()
 		eq("the line", text("ErrorLine"), line)
 		eq("the draft after \"%s\"" % line, c.draft(), draft)
 		eq("the form after \"%s\"" % line, held(), before)
 		eq("the focus after \"%s\"" % line, focus(), node("SendButton"))
-		eq("signals after \"%s\"" % line, [kept.size(), begun.size(), numbers.size()], had)
+		eq("signals after \"%s\"" % line, [kept.size(), begun.size(), numbers.size(), opened.size()], had)
 
 
 static func real_pack() -> Dictionary:

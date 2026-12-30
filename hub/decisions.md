@@ -69,7 +69,7 @@ proposed rule stands until the owner changes it.
 - [proposed] When a prompt says "you die", succession happens at that point and the new wizard carries out the rest of the entry. When a cost causes the death, the rest of the entry is skipped.
 - [proposed] There is one Heir at a time. Naming a new one replaces the old one, who stays as a Character.
 - 2026-12-30 [owner] A new wizard does not get an Heir automatically. They start without one, and get one only when a prompt creates a Magical Character and the player makes them the Heir.
-- 2026-12-30 [proposed] A line needs two slots, one for a Project and one for a Relationship. If a succession would take a slot from a line that has two, the line ends there.
+- 2026-12-30 [owner] A line needs two slots, one for a Project and one for a Relationship. If a succession would take a slot from a line that has two, the line ends there.
 
 ## Not yet decided
 

@@ -134,7 +134,7 @@ When a wizard dies with a living Heir, in this order:
 4. **Projects:** the player keeps one active Project. The others are lost, with nothing saved to the Archive. The player then writes one new Experiment. If it completes a Project, step 5 is skipped.
 5. **The price:** if the previous wizard held more than one Tradition when they died, the player loses one of them. Otherwise the line loses one slot for good.
 
-The new wizard has no Heir. They get one as the first wizard could: when a prompt
+The new wizard has no Heir. They can get one only in play: when a prompt
 creates a Magical Character, the player may make them the Heir.
 
 Proposed rules. The documents did not settle these, so Claude suggested them on

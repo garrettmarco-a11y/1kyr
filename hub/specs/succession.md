@@ -93,7 +93,18 @@ ends with `prompt_limit`.
 **Conditions** in the prompt entry ignore the succession:
 
 - "A Project was completed" and "a Magical Character was killed" look only at the steps of this visit. A Project completed in a succession does not make the first true. What the previous wizard did before the death, in the same visit, still counts.
-- "More Relationships than Experiments" compares two counts of the record as it is when it is reached, whoever caused them.
+- "More Relationships than Experiments" is judged as if the succession had not changed either count. What the other steps did, before the death and after the succession, still counts.
+
+How the second is worked out. The **margin** is the count of Relationships less the count
+of Experiments, both as in `projects-relationships-archive.md`, section 4. It can be below 0.
+
+1. At the death the margin is noted (5.2).
+2. When the succession is over, the change it made, which is the margin then less the noted one, is added to `margin_ignored`. This number belongs to the visit and is 0 at every roll. A second succession in the same visit adds its own change.
+3. The condition is true when the margin now, less `margin_ignored`, is more than 0. This holds wherever it is judged, also to find out whether an outer step can be carried out.
+
+For example, 1 Relationship and 2 Experiments at the death: the margin is -1. After the
+succession there are 2 and 0, a margin of 2, so 3 is ignored. The condition is still false.
+On the next visit it looks at the record as it stands, 2 against 0.
 
 ### 2.5 When there is no succession
 
@@ -265,7 +276,7 @@ The kinds used. All but `keep_project` exist already:
 
 Asks nothing. At once, in this order:
 
-1. The number of Traditions the previous wizard **holds** is noted, checked ones included and lost ones not. Step 5 uses this number.
+1. The number of Traditions the previous wizard **holds** is noted, checked ones included and lost ones not. Step 5 uses this number. The margin of 2.4 is noted too.
 2. The previous wizard's `death` is written in the line.
 3. The Heir's `became_wizard` becomes true and `is_heir` false. The line gets a new item.
 
@@ -325,7 +336,7 @@ game ends at that point with the reason **`no_slot_to_lose`**.
 
 ### 5.8 Afterwards
 
-1. The succession is over.
+1. The succession is over. What it did to the margin is added to `margin_ignored` (2.4).
 2. After "you die": the step is `done`, and the prompt entry goes on (2.2).
 3. After an unpaid cost: the prompt entry is over, the count goes up, and the state is `ready_to_roll`, or `game_over` at the prompt limit.
 
@@ -430,6 +441,7 @@ They are in the save after every action, like the rest (`save-and-resume.md`, se
 | `game.history`, each line | `wizard` | whole number from 1 | section 3 |
 | `game.traits.list`, each Character | `became_wizard` | true or false | section 3 |
 | `game.containers` | `slots` | whole number from 1 | section 6 |
+| `game.visit` | `margin_ignored` | whole number, may be below 0 | what successions of this visit did to the margin (2.4); 0 at every roll |
 
 `game.succession`:
 
@@ -438,6 +450,7 @@ They are in the save after every action, like the rest (`save-and-resume.md`, se
 | `stage` | text | what is being done, from the table below |
 | `number` | whole number | which Skill or Encounter, from 1; 1 in every other stage |
 | `traditions_held` | whole number | noted in step 1 |
+| `margin_at_death` | whole number, may be below 0 | noted in step 1 (2.4) |
 | `goes_on` | true or false | whether the prompt entry goes on afterwards: true after "you die" |
 | `project_completed` | true or false | the new Experiment completed a Project |
 
@@ -476,6 +489,7 @@ form of version 2 in memory, and that is checked by the rules of version 2:
 | each history line | `wizard` 1 |
 | each Character | `became_wizard` false |
 | `containers.slots` | the saved `limits.MAX_ACTIVE_CONTAINERS` |
+| `game.visit.margin_ignored` | 0 |
 
 - In the phase `creation` only the first two rows apply.
 - If something these rows need is missing or has another type, or one of the new fields is already there, the file is `damaged`.
@@ -533,6 +547,8 @@ With the first question also the pack's `text`, if it is not empty.
 | a slot is lost | "The line loses a slot for good. It has 4 slots now." |
 | over, after an unpaid cost | "The succession is over. The rest of the prompt is skipped. Roll to go on." |
 | over, after "you die" | "The succession is over. The prompt goes on." If no step follows: "The succession is over. Roll to go on." |
+| a condition after it is false: more Relationships than Experiments | the reason on the step reads "not counting the succession, you do not have more Relationships than Experiments" |
+| the same: a Project was completed | "not counting the succession, no Project was completed on this visit" |
 
 ### 10.3 The questions
 
@@ -598,40 +614,54 @@ In a game without succession data the last sentence of the first two is left out
 
 ## 11. One whole succession
 
-The Ritual pack and the ready-made wizard. The count is 6, and a roll has landed on prompt
-5 for the second time: `create_entry` Experiment, then `lose_resource`. The player wrote
-"The jar opens by itself at three; I measure the quiet it lets out." (`experiment_2`) and
-put it in "Learn to Read the Grimoire". Now a Resource must be lost.
+### 11.1 How the wizard got there
 
-**The record at the death:**
+The Ritual pack and the ready-made wizard, but with **no Skill and only the grimoire as a
+Resource**, so that the death comes early. Everything below up to the death was played with
+the rules as they are now, so a test can repeat it with these known rolls and answers.
+
+| Turn | Roll | Prompt entry | What the player did |
+|---|---|---|---|
+| 1 | 5, 1 | 5a | created Orla Finch, Magical and neutral, not the Heir (`character_1`); chose "lose a Resource" and lost the grimoire; wrote "Orla sells me a jar of quiet at the night market." (`encounter_1`) in a new Relationship, "The Night Market" (`relationship_1`); gained A Jar of Quiet (`resource_1`) |
+| 2 | 1, 3 | 3a | wrote "Dana asks what I did this week; I tell her the plot of a film." (`encounter_2`) in "Family"; gained Listen Through Walls, Magical (`skill_1`) |
+| 3 | 2, 2 | 3b | 3 Relationships against 2 Experiments: gave up "The Night Market" and saved `encounter_1`. Closing entry: "I ward the room again, from the inside this time." (`experiment_1`) in "Prove It Was Real" |
+| 4 | 2, 1 | 4a | wrote "I read the grimoire aloud to the jar; the page comes up blank." (`experiment_2`) in "Learn to Read the Grimoire"; lost A Jar of Quiet |
+| 5 | 3, 3 | 4b | created The Lodger, Magical and hostile, not the Heir (`character_2`); wrote "I leave out a saucer of silence and wait for the Lodger to feed." (`experiment_3`) in a new Project, "Starve the Lodger" (`project_1`); checked Listen Through Walls |
+| 6 | 3, 3 | 4c | checked Patient Book-Magic; killed Dana; wrote the Encounter "At the funeral Marcus asks how she fell; I say I was at work." (`encounter_3`) in "The Office" |
+| 7 | 2, 1 | 5b | wrote "The jar opens by itself at three; I measure the quiet it lets out." (`experiment_4`) in "Starve the Lodger". Now a Resource must be lost |
+
+### 11.2 The succession
+
+**The record at the death.** The count is 6.
 
 | | |
 |---|---|
-| Slots | 4 of 5 used |
-| Relationships | "Family": `chalk_on_the_floorboards`, `encounter_1`. "The Office": `a_report_i_forgot` |
-| Projects | "Learn to Read the Grimoire": `until_the_ink_moves`, `experiment_2`. "Prove It Was Real": `warding_an_empty_room`, `experiment_1` |
-| Archive | `encounter_2`, saved from "The Night Market" (`relationship_1`), which is lost |
-| Skills | Read the Room, Work Through the Night, Draw a Warding Circle: all checked |
-| Resources | all four lost |
+| Slots | 5 of 5 used |
+| Relationships | "Family": `chalk_on_the_floorboards`, `encounter_2`. "The Office": `a_report_i_forgot`, `encounter_3` |
+| Projects | "Learn to Read the Grimoire": `until_the_ink_moves`, `experiment_2`. "Prove It Was Real": `warding_an_empty_room`, `experiment_1`. "Starve the Lodger": `experiment_3`, `experiment_4` |
+| Archive | `encounter_1` |
+| Skills | Listen Through Walls, checked |
+| Resources | none held; A Water-Stained Grimoire and A Jar of Quiet are lost |
 | Traditions | Patient Book-Magic, checked |
-| Characters | Dana, dead; Marcus; Wren, the Heir; Orla Finch (`character_1`, Magical, neutral) |
+| Characters | Dana, dead; Marcus; Wren, the Heir; Orla Finch; The Lodger |
+| Lost before | "The Night Market" |
 | Line | the first wizard |
 
 Nothing can pay. Wren is living, so the succession begins.
 
 | # | Step | Request | Options | Answer | Effect |
 |---|---|---|---|---|---|
-| | 1 | *none* | | | one Tradition is noted. The first wizard's death is recorded. Wren is wizard 2 and no longer a Character |
-| 1 | 2 | `create_trait`, 1 of 3 | none | "Mend a Spine", Mundane | before the question the three old Skills were lost. `skill_1` |
-| 2 | 2 | `create_trait`, 2 of 3 | none | "Hear Paper Breathe", Magical | `skill_2` |
-| 3 | 2 | `create_trait`, 3 of 3 | none | "Lie About the Till", Mundane | `skill_3`. Then "Family", "The Office" and their three Encounters are lost |
-| 4 | 3 | `write_entry`, 1 of 2 | none | "I open the shop with my teacher's keys; nobody asks whose they were." | `encounter_3`, `pending`; history: turn 7, prompt 5, entry 2, wizard 2 |
+| | 1 | *none* | | | one Tradition is noted, and a margin of 2 - 6 = -4. The first wizard's death is recorded. Wren is wizard 2 and no longer a Character |
+| 1 | 2 | `create_trait`, 1 of 3 | none | "Mend a Spine", Mundane | before the question Listen Through Walls was lost. `skill_2` |
+| 2 | 2 | `create_trait`, 2 of 3 | none | "Hear Paper Breathe", Magical | `skill_3` |
+| 3 | 2 | `create_trait`, 3 of 3 | none | "Lie About the Till", Mundane | `skill_4`. Then "Family", "The Office" and their four Encounters are lost |
+| 4 | 3 | `write_entry`, 1 of 2 | none | "I open the shop with my teacher's keys; nobody asks whose they were." | `encounter_4`, `pending`; history: turn 7, prompt 5, entry 2, wizard 2 |
 | 5 | 3 | `place_entry`, 1 of 2 | `new` | new, "The Bookshop" | `relationship_2` |
-| 6 | 3 | `write_entry`, 2 of 2 | none | "Marcus comes for a forwarding address; I sell him an atlas." | `encounter_4`, `pending` |
+| 6 | 3 | `write_entry`, 2 of 2 | none | "Marcus comes for a forwarding address; I sell him an atlas." | `encounter_5`, `pending` |
 | 7 | 3 | `place_entry`, 2 of 2 | `relationship_2`, `new` | new, "People Who Ask" | `relationship_3` |
-| 8 | 4 | `keep_project` | both Projects | "Prove It Was Real" | "Learn to Read the Grimoire" and its two Experiments are lost |
-| 9 | 4 | `write_entry` | none | "I knock first this time; the empty room is polite about it." | `experiment_3`, `pending` |
-| 10 | 4 | `place_entry` | `prove_it_was_real`, `new` | new, "Answer the Knocking" | `project_1`. Nothing is completed. Four containers, five slots: they fit |
+| 8 | 4 | `keep_project` | `learn_to_read_the_grimoire`, `prove_it_was_real`, `project_1` | `prove_it_was_real` | the other two and their four Experiments are lost |
+| 9 | 4 | `write_entry` | none | "I knock first this time; the empty room is polite about it." | `experiment_5`, `pending` |
+| 10 | 4 | `place_entry` | `prove_it_was_real`, `new` | new, "Answer the Knocking" | `project_2`. Nothing is completed. Four containers, five slots: they fit |
 | | 5 | *none* | | | one Tradition was held, so a slot is lost: 4 are left. Four containers fit |
 
 The succession is over. The count becomes 7, and the state is `ready_to_roll`: the next
@@ -642,14 +672,15 @@ action is the roll.
 | | |
 |---|---|
 | Slots | 4 of 4 used |
-| Relationships | "The Bookshop": `encounter_3`. "People Who Ask": `encounter_4` |
-| Projects | "Prove It Was Real": `warding_an_empty_room`, `experiment_1`. "Answer the Knocking": `experiment_3` |
-| Archive | `encounter_2` |
-| Skills | Mend a Spine, Hear Paper Breathe, Lie About the Till: unchecked. The three old ones are lost, and still marked checked |
-| Resources | all four lost |
+| Relationships | "The Bookshop": `encounter_4`. "People Who Ask": `encounter_5` |
+| Projects | "Prove It Was Real": `warding_an_empty_room`, `experiment_1`. "Answer the Knocking": `experiment_5` |
+| Archive | `encounter_1` |
+| Skills | Mend a Spine, Hear Paper Breathe, Lie About the Till: unchecked. Listen Through Walls is lost, and still marked checked |
+| Resources | as before: none held, two lost |
 | Traditions | Patient Book-Magic, checked |
-| Characters | Dana, dead; Marcus; Orla Finch. No Heir |
-| Lost, new | "Family", "The Office", "Learn to Read the Grimoire", with 5 entries |
+| Characters | Dana, dead; Marcus; Orla Finch; The Lodger. No Heir |
+| Lost in the succession | "Family", "The Office", "Learn to Read the Grimoire", "Starve the Lodger", with 8 entries |
+| History | 10 lines: the 7 of 11.1 with `wizard` 1, then `encounter_4`, `encounter_5` and `experiment_5` with `wizard` 2, turn 7, prompt 5, entry 2 |
 | Line | the first wizard, dead; Wren |
 
 **The line afterwards:**
@@ -674,16 +705,19 @@ action is the roll.
 **`game.succession` in the save,** while question 7 is open:
 
 ```json
-{"stage": "encounters", "number": 2, "traditions_held": 1, "goes_on": false, "project_completed": false}
+{"stage": "encounters", "number": 2, "traditions_held": 1, "margin_at_death": -4, "goes_on": false, "project_completed": false}
 ```
+
+### 11.3 Two other ways it could have gone
 
 **If answer 10 had been "Prove It Was Real",** that would have been its third Experiment.
 The Project is complete, `uncheck_after_completion` offers `patient_book_magic` and
-`none`, and step 5 is skipped: three containers are active, and the line still has 5 slots.
+`none`, and step 5 is skipped: only the two Relationships are active, and the line still
+has 5 slots.
 
-**If prompt 5 had said "you die" and then "gain a Resource"** instead of asking for a
-cost, the succession would be the same, and Wren would then be asked to name a Resource.
-Only after that would the count be 7.
+**If 5b had said "you die" and then "gain a Resource"** instead of asking for a cost, the
+succession would be the same, and Wren would then be asked to name a Resource. Only after
+that would the count be 7.
 
 ## 12. Costs in prompts 1 to 8 that can kill
 
@@ -708,7 +742,8 @@ No other step in prompts 1 to 8 is a cost, and none is `die`.
 
 ## 13. Test cases
 
-All run headless, with no scene and no seed unless one is given.
+All run headless, with no scene and no seed unless one is given. Cases 107 to 112 stand with
+the cases they belong to, out of order, so that no number changes.
 
 - **One prompt: S** is a made-up pack with one prompt that wraps and no prompt limit. Its first entry has the steps S, and two more have none. It has the Ritual succession data of 4.2. The wizard is the ready-made one unless a case says otherwise. Every case begins with the known roll 1, 1.
 - **Bare** is that of section 12. `P(n)` and `R(n)` are active containers with n entries, as in `projects-relationships-archive.md`. A case that lists containers starts with exactly those. "T" is a Tradition.
@@ -737,7 +772,11 @@ All run headless, with no scene and no seed unless one is given.
 | 14 | cases 1 to 12 | look at the record at each death | no entry is `pending`, and `containers.asking` is `""` |
 | 15 | P(1), R(1); `die`; condition, a Project was completed: `gain_resource` | complete nothing; then again with P(2) and the Experiment placed in it | false both times: a Project completed in the succession does not count |
 | 16 | P(2), R(1); `create_entry` Experiment, completing it; `die`; the same condition | usual answers | true: it was completed before the death, in this visit |
-| 17 | R(1), P(2); `die`; condition, more Relationships than Experiments: `lose_container` Relationship | Spread, but the Experiment completes the kept Project | true: 2 against 0 |
+| 17 | R(1), P(2); `die`; condition, more Relationships than Experiments: `lose_container` Relationship | Spread, but the Experiment completes the kept Project | false and skipped, although the record now holds 2 against 0: at the death it was 1 against 2. Count 1 |
+| 107 | R(1), R(1), P(1); the same steps | Spread | true, although it is now 2 against 2: at the death it was 2 against 1. `give_up_container` offers the two new Relationships |
+| 108 | the same containers; `die`, `create_entry` Experiment, then the same condition | Spread; place the Experiment in the kept Project | false: the Experiment written after the succession counts, so it is judged as 2 against 2 |
+| 109 | R(1), P(2); two entries: `die`; the same condition alone | as in case 17; then roll 1, 1 | true: a new visit looks at the record, 2 against 0 |
+| 110 | the containers of case 107; `die`, `create_character` Magical, `die`, then the same condition | Spread, the new Character made the Heir; Spread again | true: both successions are ignored |
 
 ### No succession
 
@@ -822,6 +861,7 @@ All run headless, with no scene and no seed unless one is given.
 | 64 | the ready-made wizard | read the line | one wizard, `name` `""` |
 | 65 | each row of section 12, on the Ritual prompts with succession data; the known roll that leads to the prompt, with the earlier entries marked as used | to the death; usual answers | the death has the prompt, entry and step kind of the row; the succession completes; count up by 1; `ready_to_roll` |
 | 66 | the Ritual pack with every second prompt entry given a `die` step in front, seeds 1 to 10 | answers chosen by a second generator, a new Magical Character always made the Heir | every game ends for a reason in 2.5 or `prompts-and-movement.md`, 11.1; after each succession the table in 5.8 holds |
+| 112 | section 11 | play it with its rolls and answers | the records, the line and the history of 11.2, and the save of question 7 |
 | 67 | any succession | compare the generator's `state` before and after | equal |
 
 ### Refused answers
@@ -874,6 +914,7 @@ and in one that was never saved, and both end equal.
 | 95 | a right header over version 2 data changed one way at a time: `line` `[]`; `wizard` 3 of 2 in a history line; the first wizard's `death` `{}` during a succession; `succession` `{}` with one of its requests open; `succession` filled in `ready_to_roll`; `stage` `"asleep"`; `number` 4 of 3; `slots` left out; Wren's `became_wizard` false | open | `damaged` each time, no error in the log |
 | 96 | a right header over version 1 data that already has `line`; that has no `limits` | open | `damaged` |
 | 97 | a game of the Ritual pack saved during a succession; then the `count` of Skills on disk is changed | reload, finish | still three |
+| 111 | cases 17, 107, 108 and 110 | the same, with a reload at every request | the condition is judged as without the reloads |
 | 98 | case 62 | read the start screen's data | the name is "Pim" |
 
 A version 1 file for cases 91 to 93 is either one kept with the tests, written by the
@@ -926,7 +967,7 @@ These wait for the screens.
 | at least three wizards in one line | 12, 58, 61, 66 |
 | every cost in prompts 1 to 8 that can kill | 65, with section 12 |
 | the number of Skills changes with the pack alone | 27, 28 |
-| saved and loaded at every question, it ends the same | 77 to 89 |
+| saved and loaded at every question, it ends the same | 77 to 89, 111 |
 | a Stage 2 save opens and plays to its end | 91 to 93 |
 | the player always sees who died, how, who they are, and which step | 1, 77 to 88 for the data; 10.1; checks 1 and 2 |
 | the sheet lists every wizard; the summary is grouped | 58, 62 for the data; 10.6; check 6 |
@@ -951,8 +992,8 @@ files in `tests/`.
 | 1 | **The new state and version 2.** Existing tests that compare whole history lines, records or saves change with it. The line with one wizard, `slots` in place of the limit, `became_wizard`, `wizard` in the history, `succession` always `{}`, every form and fixed word of 9.1, and reading version 1. The loader sets `succession` to `null`. Nothing in play changes | `game.gd`, `traits.gd`, `containers.gd`, `balance.gd`, `pack_loader.gd` (one line), `saved_game.gd`, `save_check.gd`, `save_check_forms.gd`, `save_files_format.gd`; new `save_upgrade.gd` | 64, 91 to 96 as far as there is no succession |
 | 2 | **The pack and the step `die`.** Loading `succession.json`; `die` ends the game with `prompt_death` until part 4 | `pack_loader.gd`, `game.gd` | 18, 21, 99 to 104, 106 |
 | 3 | **What traits and containers must be able to do.** Find the living Heir and make them the wizard; lose all Skills; lose all Relationships, or all Projects but one; ask `keep_project`; places without regard to slots; lose a slot; give up without the last Relationship. `Traits` no longer refuses changes after a death that is succeeded | `traits.gd`, `containers.gd` | the parts of 23 to 54 that need no `Game` |
-| 4 | **The succession in the game.** Both deaths, the five steps, events, the count, the endings | `game.gd`; new `succession.gd`, which knows the steps and their order | 1 to 63, 67 to 76 |
-| 5 | **Whole lines and saving in the middle.** Mostly tests, and what they find | those of parts 1 and 4, for faults | 65, 66, 77 to 90, 95, 97, 98 |
+| 4 | **The succession in the game.** Both deaths, the five steps, events, the count, the endings | `game.gd`; new `succession.gd`, which knows the steps and their order | 1 to 63, 67 to 76, 107 to 110, 112 |
+| 5 | **Whole lines and saving in the middle.** Mostly tests, and what they find | those of parts 1 and 4, for faults | 65, 66, 77 to 90, 95, 97, 98, 111 |
 
 **`assets/packs/ritual/succession.json` is added by the first interface order, not here.**
 Until the screens can ask these questions, the game on the screen then still ends at a
@@ -974,13 +1015,14 @@ This order changes none of them. Section and case numbers stay; new cases follow
 | 7.2, last sentence | "A game that ends during step 3, 4 or 5" stays. Add: a death with a living Heir leads to the questions of a succession, still in `answering` |
 | 8.1, results | `game_over`: "it killed the wizard or lost the last Relationship" becomes "it killed a wizard without a living Heir, lost the last Relationship, or ended the line". Add the result `died`: "a cost killed the wizard, who was succeeded"; then: "the rest of the prompt entry is skipped" |
 | 8.2, last bullet | "the wizard dies if any option is a cost" stays; add "(`succession.md`, section 2)". Add: an option that begins with `die` can always be carried out |
-| 8.4, table | the first two rows: add "Steps of a succession do not count" |
+| 8.4, table | the first two rows: add "Steps of a succession do not count". The third: after "both counted now as in section 4 of `projects-relationships-archive.md`" add "but leaving out what a succession in this visit did to them (`succession.md`, 2.4)" |
 | 8.5, table | Add a row: `die`, or an unpaid cost, with a living Heir; the five steps of `succession.md`; at once |
 | 9 | Add: after a succession no closing entry is asked for |
 | 10.1 | `step_kind`: "or `closing_entry`" becomes "`closing_entry` or `succession`". Add the fields `succession_step`, `number` and `total`, only in a succession |
 | 10.2 | Add the kind `keep_project`. `give_up_container`: add `too_many`, only in a succession, and say that `no_room` is false there. In "Asked by", add the succession to the kinds of `succession.md`, 5.1 |
 | 11.1, table | Add `prompt_death` ("the step `die`, with no living Heir"; count: no) and `no_slot_to_lose` ("a succession would take a slot from a line with two"; count: no). `unpaid_cost`: add "and there is no living Heir" |
-| 11.1, bullets | "A living Heir changes nothing in this stage." becomes "With a living Heir a death leads to a succession; the loss of the last Relationship still ends the game. In a game without succession data any death ends it." "After a death by cost": add "or by `die` without a living Heir" |
+| 11.1, first bullet | "A death during the twelfth prompt is a death, not `prompt_limit`." becomes "A death that ends the game during the twelfth prompt is a death, not `prompt_limit`. A wizard with a living Heir who dies in it is succeeded; then the count goes up and the reason is `prompt_limit`, unless the line ends in the succession with `no_slot_to_lose` (`succession.md`, 2.4)." |
+| 11.1, the other bullets | "A living Heir changes nothing in this stage." becomes "With a living Heir a death leads to a succession; the loss of the last Relationship still ends the game. In a game without succession data any death ends it." "After a death by cost": add "or by `die` without a living Heir" |
 | 11.2 | A line also holds `wizard`, the number of the wizard who lived it; 1 in every starting line |
 | 11.3 | Add a row `line`: every wizard, in order. "for either death part-way" becomes "for any end part-way through a prompt entry" |
 | 13 | Cases 31, 43 and 67: add "no living Heir" to the start. Case 77: "and 1 for `wizard`". Add: succession is tested by the cases of `succession.md` |
@@ -996,6 +1038,7 @@ This order changes none of them. Section and case numbers stay; new cases follow
 | 4.3, "Linked trait" | "in Stages 1 and 2" becomes "in Stages 1 to 3" |
 | 4.4, "Killing the Heir" | "In this stage it only marks the Character dead" becomes "It only marks the Character dead"; add: a death after that ends the game |
 | 4.4, last bullet | Add: a Character who became the wizard is never offered or killed; how wizards die is in `succession.md` |
+| 6, "No trait changes when the wizard dies. No Character is marked dead." | Add: a succession then changes them, by its own steps |
 | 6 | "In this stage any death ends the game, with or without a living Heir. The rest of the prompt entry is not carried out." becomes "With a living Heir the death leads to a succession, otherwise it ends the game (`succession.md`). In both cases the rest of the prompt entry is not carried out." "After death every change" becomes "After the game has ended every change" |
 | 8, `game_over` | "the wizard is already dead" becomes "the game has ended" |
 | 8, list | Add the actions of `succession.md`, section 16, part 3, that concern traits |
@@ -1009,12 +1052,14 @@ This order changes none of them. Section and case numbers stay; new cases follow
 | list of owners at the top | Add `succession.md` |
 | 2, `MAX_ACTIVE_CONTAINERS` | "slots shared by active Projects and Relationships" becomes "slots a line begins with". Add the constant `MIN_LINE_SLOTS`. Add: the number of slots now is part of the state and can fall (`succession.md`, section 6). Below, "five" and `MAX_ACTIVE_CONTAINERS` mean that number |
 | 3.4, item 2 | "At most as many containers are active as the line has slots, except during steps 3 to 5 of a succession" |
+| 4 | After "Counts are taken at the moment the condition is reached." add "What a succession in the same visit did to them is left out (`succession.md`, 2.4)." |
 | 5.1, 5.2 | Add: in a succession `new` is always a legal place and there is always room |
 | 6, table | Add a cause: too few slots in a succession; any active container but the last Relationship |
 | 6 | Add: in steps 3 and 4 of a succession containers are lost without being given up, and nothing can be saved |
 | 7 | Add: also in a succession, where it cancels the price |
 | 8.3, first bullet | After "gone with its container": add "also in a succession" |
 | 9, last bullet | "Succession (Stage 3), where losing all Relationships does not end the game, is not covered here." becomes "In a succession losing all Relationships does not end the game (`succession.md`)." |
+| 10, last bullet | "with no active Relationship the game ends" becomes "outside a succession, with no active Relationship the game ends" |
 | 11 | Add the actions of `succession.md`, section 16, part 3, that concern containers. Add `slots` to the state |
 
 ### `prompt-pack-format.md`
@@ -1039,7 +1084,7 @@ This order changes none of them. Section and case numbers stay; new cases follow
 | list of owners at the top | Add `succession.md` |
 | 2.2, `pack` | Add `succession` (an object, or `null` if the pack has none) |
 | 2.3 | Add `MIN_LINE_SLOTS` |
-| 2.4 | Add the rows `line` and `succession` (`succession.md`, 9.1). `history`: each line has `wizard` |
+| 2.4 | Add the rows `line`, `succession` and `visit.margin_ignored` (`succession.md`, 9.1). `history`: each line has `wizard` |
 | 2.6, `list` | Add: Characters have `became_wizard` |
 | 2.7 | Add the row `slots`: whole number |
 | 3.2, `version` | "This spec is version 1" becomes "The version now is 2. Version 1 is still read (`succession.md`, 9.2)" |
@@ -1071,6 +1116,7 @@ Layout, node names and keyboard are for the order that revises it. The wording i
 | 1, table | Add to what is read: the line, the slots, and whether the game has succession data. The slots come from the record and not from the limits |
 | 5.2, step table | Add `die`: "You die" |
 | 5.2, marks | A step with the result `died` reads "Not paid: the wizard died". The steps after it read "Not carried out" |
+| 5.2, reasons for a skipped `condition` | After a succession in the same visit, the two reasons of `succession.md`, 10.2 |
 | 6.1 | Add the lines of 10.2 |
 | 7.1 | Add `die`: the questions of a succession |
 | 7.2, 7.3 | Add `keep_project`, and the wording of 10.3 for requests with the `step_kind` `succession` |
@@ -1092,11 +1138,10 @@ Each has a default, used above, so building can go on.
 3. **Giving up before the line ends.** A line with two slots may be asked to give something up at the end of step 4 and then end in step 5. Default: asked all the same, so that the steps keep their order.
 4. **Is the only Project asked about?** Default: yes, as everywhere the player picks even when there is one option. It cannot be declined.
 5. **Neither a Resource nor another Character for the second Encounter.** Default: it is asked for as usual, and no Character is created. The sentence may be about someone dead or something lost; the app does not check. The rule that a step creates a missing Character is read as one for prompts.
-6. **"More Relationships than Experiments" after "you die".** Default: counted as the record stands, since it does not ask what happened. Only the other two conditions look at events.
-7. **A death in the last prompt.** Default: the whole succession is played, and then the game ends. The other choice is to end at the death, which would leave the last wizard without a word.
-8. **The prompt limit for a line that ends in step 5.** Default: that prompt is not counted, as with every other end part-way.
-9. **Which counts are pack data.** Default: the Skills and the Encounters. That one Project is kept, one Experiment written and one Tradition or slot lost are rules.
-10. **The constant `MIN_LINE_SLOTS`.** Default: a new line in `balance.gd`, because limits live there. Below 2 the rules would no longer hold.
-11. **The concept of a new wizard.** Default: none is asked for. The first wizard's concept stays on the sheet, marked as theirs.
-12. **A wizard still being made when this stage arrives.** Default: their game counts as begun before it, so a death ends it.
-13. **The last wizard after `last_relationship_lost`.** The draft says that they "effectively die". Default: no death is recorded; the ending says what happened.
+6. **A death in the last prompt.** Default: the whole succession is played, and then the game ends. The other choice is to end at the death, which would leave the last wizard without a word.
+7. **The prompt limit for a line that ends in step 5.** Default: that prompt is not counted, as with every other end part-way.
+8. **Which counts are pack data.** Default: the Skills and the Encounters. That one Project is kept, one Experiment written and one Tradition or slot lost are rules.
+9. **The constant `MIN_LINE_SLOTS`.** Default: a new line in `balance.gd`, because limits live there. Below 2 the rules would no longer hold.
+10. **The concept of a new wizard.** Default: none is asked for. The first wizard's concept stays on the sheet, marked as theirs.
+11. **A wizard still being made when this stage arrives.** Default: their game counts as begun before it, so a death ends it.
+12. **The last wizard after `last_relationship_lost`.** The draft says that they "effectively die". Default: no death is recorded; the ending says what happened.

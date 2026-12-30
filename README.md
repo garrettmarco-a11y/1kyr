@@ -18,7 +18,8 @@ game's prompt text.
 
 An early version: a ready-made wizard, the first eight prompts and a full record
 sheet. A game ends after 12 prompts, if your wizard lasts that long, and then
-shows everything you wrote. Games can't be saved yet. The
+shows everything you wrote. The game saves by itself, and you can close it and
+continue later. The
 [roadmap](hub/roadmap.md) lists what comes next, and the
 [design document](hub/gdd.md) describes the whole game.
 

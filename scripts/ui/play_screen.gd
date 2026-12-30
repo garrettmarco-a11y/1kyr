@@ -5,6 +5,20 @@ extends Control
 ## player's answers, saves after each one that was accepted, and then reads everything
 ## again. It decides no rule. hub/specs/play-screen.md; saving is in save-and-resume.md.
 ##
+## Every screen but the start screen stands in one frame: TopBar, under it SaveLine
+## while the last save has failed, and below them the screen itself. To put another
+## screen there, such as that of creation:
+##   _show_top_bar(pack_name, places)  places maps the name of a node to its text, from
+##                left to right: {"QuestionNumber": "Question 5 of 17"} for a question.
+##                Call it again whenever a text changes
+##   _show_in_frame(screen)  puts it in the place of the one shown there, which is
+##                freed unless it is that of play. The screen gets all the height
+##                that is left, and must ask for no more itself
+##   _save(data)  sees to save_error and SaveLine, in or out of the tree. Call it
+##                before the result of an action is shown
+## A game that has just been saved is then shown with _open_game(), which leaves
+## SaveLine as that save made it. show_game() takes the line away.
+##
 ## Before the scene enters the tree, a test gives it a save_folder of its own, and may
 ## give it the other properties below (section 20). Without a save folder only the
 ## scene the program was started with goes on, with the owner's folder.
@@ -54,7 +68,8 @@ var start_with := ""
 var game: Game = null
 var creation: Creation = null
 ## For reading: why the last save of the game being played failed, save_failed or
-## save_changed; "" if it worked, or none has been tried since "Continue".
+## save_changed; "" if it worked, or none has been tried since "Continue". SaveLine is
+## there exactly while this is not "".
 var save_error := ""
 
 var _pack := {}
@@ -65,20 +80,26 @@ var _last_events := []  # of the last action
 var _key_is_used := false
 var _can_go_back := Callable()  # what Esc does, if anything
 
-## Holds the screen that is shown: the start screen or _play.
+## Holds the start screen or _frame.
 var _page := VBoxContainer.new()
-## The screen of play. It is kept while the start screen is shown, outside the tree.
-var _play := VBoxContainer.new()
+## The three that are kept while they are not shown, outside the tree: the frame, the
+## screen of play and the line about a failed save.
+var _frame := VBoxContainer.new()
+var _play := HBoxContainer.new()
+var _save_line := UiParts.line("")
+## Holds the screen that stands in the frame.
+var _framed := VBoxContainer.new()
+var _top_bar := HBoxContainer.new()
 var _pack_name := UiParts.line("")
-var _marker_label := Label.new()
-var _count_label := Label.new()
+var _places := HBoxContainer.new()
 var _left := VBoxContainer.new()
 var _playing := VBoxContainer.new()
 var _roll_area := VBoxContainer.new()
 var _prompt_area := PromptArea.new()
 var _request_area := RequestArea.new()
 var _record_sheet := RecordSheet.new()
-var _end_area: EndArea = null
+## EndArea or LeaveQuestion in the left column, or null during play.
+var _end_part: Control = null
 
 
 func _init() -> void:
@@ -109,8 +130,11 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE and is_instance_valid(_play) and _play.get_parent() == null:
-		_play.free()
+	if what == NOTIFICATION_PREDELETE:
+		# The frame first: what is in it goes with it.
+		for kept: Variant in [_frame, _play, _save_line]:
+			if is_instance_valid(kept) and kept.get_parent() == null:
+				kept.free()
 
 
 # --- Building ---
@@ -133,29 +157,33 @@ func _build() -> void:
 	margin.resized.connect(func() -> void:
 		margin.set_anchors_and_offsets_preset.call_deferred(Control.PRESET_FULL_RECT))
 	margin.add_child(_page)
+	_build_frame()
 	_build_play()
+
+
+func _build_frame() -> void:
+	_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_top_bar.name = "TopBar"
+	for bar: HBoxContainer in [_top_bar, _places]:
+		bar.add_theme_constant_override("separation", MARGIN * 3)
+	_top_bar.add_child(_pack_name)
+	_top_bar.add_child(_places)
+	_save_line.name = "SaveLine"
+	_save_line.focus_mode = Control.FOCUS_NONE
+	_framed.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for part: Control in [_top_bar, HSeparator.new(), _framed]:
+		_frame.add_child(part)
 
 
 func _build_play() -> void:
 	_play.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var top_bar := HBoxContainer.new()
-	top_bar.name = "TopBar"
-	top_bar.add_theme_constant_override("separation", MARGIN * 3)
-	for part: Label in [_pack_name, _marker_label, _count_label]:
-		top_bar.add_child(part)
-	_play.add_child(top_bar)
-	_play.add_child(HSeparator.new())
-
-	var columns := HBoxContainer.new()
-	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_play.add_child(columns)
 	_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	columns.add_child(_left)
-	columns.add_child(VSeparator.new())
+	_play.add_child(_left)
+	_play.add_child(VSeparator.new())
 	_record_sheet.name = "RecordSheet"
 	_record_sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UiParts.scroll_by_keys(_record_sheet)
-	columns.add_child(_record_sheet)
+	_play.add_child(_record_sheet)
 
 	_playing.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_left.add_child(_playing)
@@ -190,31 +218,61 @@ func _show_start_screen() -> StartScreen:
 	start.name = "StartScreen"
 	start.continued.connect(_go_on)
 	start.ready_made_chosen.connect(_start_ready_made)
-	_show_only(start)
+	_show_only(_page, start)
 	return start
 
 
-## Exactly one screen is in the tree.
-func _show_only(screen: Control) -> void:
-	for other: Node in _page.get_children():
+## Shows a screen under TopBar and SaveLine. See the top of this file.
+func _show_in_frame(screen: Control) -> void:
+	_show_only(_framed, screen)
+	_show_only(_page, _frame)
+
+
+## Exactly one screen is in each of the two holders.
+func _show_only(holder: Container, screen: Control) -> void:
+	for other: Node in holder.get_children():
 		if other != screen:
-			_page.remove_child(other)
-			if other != _play:
+			holder.remove_child(other)
+			if other != _play and other != _frame:
 				other.queue_free()
 	if screen.get_parent() == null:
-		_page.add_child(screen)
+		holder.add_child(screen)
+
+
+## See the top of this file.
+func _show_top_bar(pack_name: String, places: Dictionary) -> void:
+	_pack_name.text = pack_name
+	for old: Node in _places.get_children():
+		_places.remove_child(old)
+		old.free()
+	for node_name: String in places:
+		var label := Label.new()
+		label.name = node_name
+		label.text = places[node_name]
+		_places.add_child(label)
+
+
+## Under TopBar while the last save has failed, and otherwise not in the tree.
+func _show_save_line() -> void:
+	_save_line.text = StartWording.save_failure_line(save_error, saves.was_ever_saved()) \
+			if save_error != "" else ""
+	var is_there := _save_line.get_parent() != null
+	if save_error != "" and not is_there:
+		_top_bar.add_sibling(_save_line)
+	elif save_error == "" and is_there:
+		_frame.remove_child(_save_line)
 
 
 func _start_ready_made(pack: Dictionary) -> void:
 	var new_game := Game.new(pack, rng, {}, [], SavedGame.new_limits())
-	_save(pack, new_game, {"roll": {}, "visit_events": [], "last_events": []})
-	show_game(new_game, pack)
+	_save(SavedGame.of_game(pack, new_game, rng,
+			{"roll": {}, "visit_events": [], "last_events": []}))
+	_open_game(new_game, pack, {})
 
 
 ## "Continue". saved is the data of a game, never of a wizard being made.
 func _go_on(saved: Dictionary) -> void:
 	var opened := SavedGame.go_on(saved, rng)
-	save_error = ""
 	show_game(opened["game"], opened["pack"], opened["screen"])
 
 
@@ -223,13 +281,19 @@ func _go_on(saved: Dictionary) -> void:
 
 ## Shows a game and goes on with it. See the top of this file.
 func show_game(new_game: Game, pack: Dictionary, screen_data: Dictionary = {}) -> void:
+	save_error = ""
+	_show_save_line()
+	_open_game(new_game, pack, screen_data)
+
+
+func _open_game(new_game: Game, pack: Dictionary, screen_data: Dictionary) -> void:
 	game = new_game
 	_pack = pack
 	_roll = screen_data.get("roll", {})
 	# _after() adds to this list, and the caller's must stay as it is.
 	_visit_events = screen_data.get("visit_events", []).duplicate()
 	_last_events = screen_data.get("last_events", [])
-	_show_only(_play)
+	_show_in_frame(_play)
 	_show_all()
 	_prompt_area.scroll_vertical = 0
 	_record_sheet.scroll_to_top()
@@ -271,15 +335,32 @@ func _after(result: Dictionary) -> void:
 		return
 	_last_events = result["events"]
 	_visit_events.append_array(_last_events)
-	_save(_pack, game,
-			{"roll": _roll, "visit_events": _visit_events, "last_events": _last_events})
+	_save_game()
 	_show_all()
 
 
-## After every accepted action, before its result is shown. If it fails, play goes on
-## and the next action tries again.
-func _save(pack: Dictionary, played: Game, screen_data: Dictionary) -> void:
-	save_error = saves.save(SavedGame.of_game(pack, played, rng, screen_data))["error"]
+## The game that is shown, whole.
+func _save_game() -> void:
+	_save(SavedGame.of_game(_pack, game, rng,
+			{"roll": _roll, "visit_events": _visit_events, "last_events": _last_events}))
+
+
+## After every accepted action, before its result is shown. If it fails, SaveLine says
+## so, play goes on and the next action tries again. data is as SavedGame makes it.
+func _save(data: Dictionary) -> void:
+	save_error = saves.save(data)["error"]
+	_show_save_line()
+
+
+## An ending that is not in the file would be lost, so it is saved once more, and if
+## that fails the player is asked.
+func _on_start_over() -> void:
+	if save_error != "":
+		_save_game()
+	if save_error == "":
+		_show_start_screen()
+	else:
+		_show_leave_question()
 
 
 # --- Showing ---
@@ -288,19 +369,16 @@ func _save(pack: Dictionary, played: Game, screen_data: Dictionary) -> void:
 func _show_all() -> void:
 	var is_over := game.state() == Game.GAME_OVER
 	var limit: Variant = _pack["prompt_limit"]
-	_pack_name.text = _pack["name"]
-	_marker_label.text = "Prompt %d" % game.marker()
-	_count_label.text = "Answered: %d" % game.count()
+	var answered := "Answered: %d" % game.count()
 	if limit != null:
-		_count_label.text += " of %d" % limit
+		answered += " of %d" % limit
+	_show_top_bar(_pack["name"],
+			{"PromptNumber": "Prompt %d" % game.marker(), "AnsweredCount": answered})
 
 	var record: Dictionary = game.summary()["record"] if is_over else game.record()
 	_record_sheet.show_record(record, game.wizard(), game.limits(), is_over)
 
-	if _end_area != null:
-		_left.remove_child(_end_area)
-		_end_area.queue_free()
-		_end_area = null
+	_show_end_part(null)
 	_playing.visible = not is_over
 	if is_over:
 		_show_end()
@@ -313,13 +391,38 @@ func _show_all() -> void:
 func _show_end() -> void:
 	_can_go_back = Callable()
 	_request_area.clear()
-	_end_area = EndArea.new(game.summary(), _pack["prompt_limit"])
-	_end_area.name = "EndArea"
-	_end_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_end_area.start_over_pressed.connect(_show_start_screen)
-	_left.add_child(_end_area)
-	_end_area.controls()[0].grab_focus()
-	_link_tab(_end_area.controls() + ([_record_sheet] as Array[Control]))
+	var end := EndArea.new(game.summary(), _pack["prompt_limit"])
+	end.name = "EndArea"
+	end.start_over_pressed.connect(_on_start_over)
+	_show_end_part(end)
+	_focus_end_part(end.controls())
+
+
+func _show_leave_question() -> void:
+	var question := LeaveQuestion.new()
+	question.name = "LeaveQuestion"
+	question.went_back.connect(_show_end)
+	question.left.connect(_show_start_screen)
+	_show_end_part(question)
+	_focus_end_part(question.controls())
+	_can_go_back = _show_end
+
+
+## Puts this in the left column in place of the one there, or nothing if it is null.
+func _show_end_part(part: Control) -> void:
+	if _end_part != null:
+		_left.remove_child(_end_part)
+		# One of its buttons may be the one that is being pressed.
+		_end_part.queue_free()
+	_end_part = part
+	if part != null:
+		part.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_left.add_child(part)
+
+
+func _focus_end_part(controls: Array[Control]) -> void:
+	controls[0].grab_focus()
+	_link_tab(controls + ([_record_sheet] as Array[Control]))
 
 
 func _show_roll() -> void:

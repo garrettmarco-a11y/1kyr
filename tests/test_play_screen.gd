@@ -4,6 +4,7 @@ extends RefCounted
 ## files named test_play_screen_... use the class Play below.
 
 const Errors := preload("res://tests/test_game.gd").ScriptErrors
+const Folder := preload("res://tests/test_save_files.gd").Folder
 const RITUAL := "res://assets/packs/ritual"
 ## The process id keeps test runs that share user:// apart.
 static var PACKS := "user://test_play_screen_%d" % OS.get_process_id()
@@ -21,18 +22,39 @@ var _script_errors := Errors.new()
 
 ## The main scene in the tree, driven through its controls. finish() ends every
 ## test: it frees the scene and returns what went wrong.
+##
+## Each has an empty save folder of its own, which is removed when nothing uses it any
+## more, and opens on a new game with the ready-made wizard. Open the start screen
+## with start_with set to "", and hand over the folder to share it.
 class Play:
 	var screen: Control
 	var rng := RandomNumberGenerator.new()
 	var problems: Array[String] = []
+	var pack_folder: String
+	var disk: Folder
 
-	func _init(folder: String = RITUAL, with_seed: int = 1) -> void:
+	func _init(folder: String = RITUAL, with_seed: int = 1, start_with: String = "ready_made",
+			with_disk: Folder = null, saves: SaveFiles = null) -> void:
 		rng.seed = with_seed
+		pack_folder = folder
+		disk = with_disk if with_disk != null else Folder.new()
 		var path: String = ProjectSettings.get_setting("application/run/main_scene")
 		screen = load(path).instantiate()
 		screen.pack_folder = folder
 		screen.rng = rng
+		screen.save_folder = disk.path
+		screen.saves = saves
+		screen.start_with = start_with
 		root().add_child(screen)
+
+	## The program closed and started again: a new scene with another generator on the
+	## same folders, at the start screen. This one has no scene any more; what went
+	## wrong in it counts for the new one too.
+	func reopen(with_seed: int = 99) -> Play:
+		screen.free()
+		var next := Play.new(pack_folder, with_seed, "", disk)
+		next.problems = problems
+		return next
 
 	static func root() -> Window:
 		return (Engine.get_main_loop() as SceneTree).root
@@ -42,6 +64,7 @@ class Play:
 
 	func finish() -> String:
 		screen.free()
+		disk = null
 		return "\n    ".join(problems)
 
 	# Checking.
@@ -144,6 +167,10 @@ class Play:
 			found.append_array(everything(child))
 		return found
 
+	## The same without what is hidden, as the areas of play are at the end.
+	func visible() -> Array:
+		return everything().filter(func(shown: Array) -> bool: return shown[3])
+
 	# Acting.
 
 	func key(code: Key, more: Dictionary = {}) -> void:
@@ -165,7 +192,7 @@ class Play:
 
 	func press_button(button: Button) -> void:
 		if button == null:
-			problems.append("there is no such button: %s" % [lines("RequestArea")])
+			problems.append("there is no such button on: %s" % [_lines_of(screen)])
 			return
 		button.grab_focus()
 		key(KEY_ENTER)
@@ -305,7 +332,10 @@ func test_without_parameters_it_makes_its_own_generator() -> String:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	var states := []
 	for i in 2:
+		var folder := Folder.new()
 		var screen: Control = load(path).instantiate()
+		screen.save_folder = folder.path
+		screen.start_with = "ready_made"
 		Play.root().add_child(screen)
 		states.append(screen.rng.state)
 		if screen.game == null:
@@ -345,7 +375,8 @@ func test_case_01_launch() -> String:
 			"Your Characters, Skills, Resources and first entries are on the record sheet."
 			+ " Roll to find your first prompt."])
 	p.eq("request area", p.lines("RequestArea"), ["Roll", "Someone has died of age",
-			"This version does not save. Closing the window ends the game.", ""])
+			"The game saves by itself after every answer and roll. You can close the window at any time.",
+			""])
 	p.has_line("RecordSheet", wizard["concept"])
 	for list: String in ["characters", "skills", "resources", "traditions"]:
 		for item: Dictionary in wizard[list]:
@@ -357,6 +388,7 @@ func test_case_01_launch() -> String:
 	p.eq("free slots", p.lines("RecordSheet").count("Free slot"), 1)
 	p.eq("focus", p.focus(), p.node("RollButton"))
 	p.eq("Options", p.node("Options"), null)
+	p.eq("Name on the sheet", "Name" in p.lines("RecordSheet"), false)
 	return p.finish()
 
 
@@ -367,10 +399,12 @@ func test_case_38_pack_with_mistakes() -> String:
 	p.eq("mistakes", errors.size(), 2)
 	p.eq("list", p.lines("PackErrors"), errors.map(PackLoader.describe_error))
 	p.eq("heading", p._lines_of(p.screen)[0], "The prompt pack has mistakes")
-	for area: String in ["RollButton", "TopBar", "RequestArea", "RecordSheet"]:
+	for area: String in ["RollButton", "TopBar", "RequestArea", "RecordSheet", "NewWizardButton",
+			"ReadyMadeButton", "ContinueButton", "StartHeading"]:
 		p.eq(area, p.node(area), null)
 	p.eq("game", p.screen.game, null)
 	p.eq("focus", p.focus(), p.node("PackErrors"))
+	p.eq("files", p.disk.files(), {})
 	return p.finish()
 
 

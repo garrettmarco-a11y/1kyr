@@ -5,8 +5,7 @@ extends RefCounted
 ## test_start_screen_continue.gd.
 ##
 ## Every failure is a real one, made as in hub/specs/save-and-resume.md, section 7.
-##
-## Left for the order that puts creation into the main scene: case 82 in creation.
+## Case 82 in creation is in test_play_screen_creation_failed_save.gd.
 
 const Shared := preload("res://tests/test_play_screen.gd")
 const Start := preload("res://tests/test_start_screen.gd")
@@ -440,6 +439,24 @@ func test_freeing_the_scene_leaves_no_node() -> String:
 			p.pick("read_the_room")
 			p.disk.remove(IN_THE_WAY)
 			p.pick("work_through_the_night")
+			return p,
+		"creation": func() -> Shared.Play: return Shared.Play.new(Shared.RITUAL, 1, "new_wizard"),
+		"creation with the line, at its second question": func() -> Shared.Play:
+			var p := Shared.Play.new(Shared.RITUAL, 1, "new_wizard")
+			p.disk.make_folder(IN_THE_WAY)
+			p.type("NameBox", "Ines")
+			p.press("SendButton")
+			p.eq("line", _line(p), SAVED_BEFORE)
+			return p,
+		"creation gone on with, at a starting entry": func() -> Shared.Play:
+			var p := Start.start(Start.creation_saved_at("entry_2"))
+			p.press("ContinueButton")
+			return p,
+		"play after creation": func() -> Shared.Play:
+			var p := Start.start(Start.creation_saved_at("review"))
+			p.press("ContinueButton")
+			p.press("SendButton")
+			p.check("after Begin")
 			return p,
 		"the end": _unsaved_end,
 		"the question": func() -> Shared.Play:

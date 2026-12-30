@@ -12,15 +12,19 @@ const CHANGED := "The saved game has changed. This is how it is now."
 
 ## What the start screen shows below ChangedLine, by the state of the saved game.
 const SHOWN := {
-	"ready": ["ContinueButton", "ContinueLine", "ReadyMadeButton"],
-	"none": ["ReadyMadeButton"],
-	"problem": ["SaveProblem", "SavePath", "SaveAdvice", "ReadyMadeButton"],
+	"ready": ["ContinueButton", "ContinueLine", "NewWizardButton", "ReadyMadeButton"],
+	"none": ["NewWizardButton", "ReadyMadeButton"],
+	"problem": ["SaveProblem", "SavePath", "SaveAdvice", "NewWizardButton", "ReadyMadeButton"],
 }
-const FIRST := {"ready": "ContinueButton", "none": "ReadyMadeButton", "problem": "ReadyMadeButton"}
+const FIRST := {"ready": "ContinueButton", "none": "NewWizardButton", "problem": "NewWizardButton"}
 
 ## Each button that can find a changed file, or Esc, after the buttons that lead to it.
 const WAYS := [
 	["ContinueButton"],
+	["NewWizardButton"],
+	["NewWizardButton", "GoBackButton"],
+	["NewWizardButton", "PutAsideButton"],
+	["NewWizardButton", "PutAsideButton", "StartUnsavedButton"],
 	["ReadyMadeButton"],
 	["ReadyMadeButton", "GoBackButton"],
 	["ReadyMadeButton", "Esc"],
@@ -48,7 +52,7 @@ func _check_changed(p: Shared.Play, state: String, files: Dictionary, when: Stri
 	p.eq("screen " + when, Start.shown(p), ["StartHeading", "ChangedLine"] + SHOWN[state])
 	p.eq("line " + when, Start.text_of(p, "ChangedLine"), CHANGED)
 	p.eq("focus " + when, p.focus(), p.node(FIRST[state]))
-	p.eq("game " + when, p.screen.game, null)
+	p.eq("game and creation " + when, [p.screen.game, p.screen.creation], [null, null])
 	p.eq("files " + when, p.disk.files(), files)
 
 
@@ -136,17 +140,15 @@ func test_changed_again() -> String:
 	return p.finish()
 
 
-## "Continue" on a wizard being made leads nowhere yet, but it looks all the same.
 func test_continue_on_a_creation_that_has_changed() -> String:
 	var p := Start.start(Start.creation_saved_at("character_3"))
-	p.press("ContinueButton")
-	p.eq("no change, no line", p.node("ChangedLine"), null)
 	p.disk.write("game.sav", Start.creation_saved_at("review").files()["game.sav"])
 	var files := p.disk.files()
 	p.press("ContinueButton")
 	_check_changed(p, "ready", files, "after the change")
 	p.press("ContinueButton")
 	p.eq("the line is gone", p.node("ChangedLine"), null)
+	p.eq("what is there now", Start.text_of(p, "QuestionHeading"), "Your wizard")
 	return p.finish()
 
 

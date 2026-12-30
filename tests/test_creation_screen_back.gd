@@ -22,7 +22,7 @@ func _rows(s: Show) -> Array:
 
 
 ## The texts of the rows that have a border.
-func _bordered(s: Show) -> Array:
+static func _bordered(s: Show) -> Array:
 	var found := []
 	for framed: Node in s.node("AnswerList").find_children("*", "PanelContainer", true, false):
 		if framed.get_theme_stylebox("panel").border_color == AnswerList.BORDER_COLOR:
@@ -30,7 +30,7 @@ func _bordered(s: Show) -> Array:
 	return found
 
 
-func _has_reread_line(s: Show, when: String, want: bool) -> void:
+static func _has_reread_line(s: Show, when: String, want: bool) -> void:
 	s.eq("RereadLine " + when, s.node("RereadLine") != null, want)
 	s.eq("reread_entries " + when, s.screen.reread_entries, want)
 	if want and s.node("RereadLine") != null:
@@ -62,8 +62,9 @@ func _place(s: Show, control: Node) -> Array:
 # --- A whole creation ---
 
 
-func test_cases_57_and_58_the_rows_of_section_12() -> String:
-	var s := Show.new(Data.new_one(Shared.real_pack()))
+## Carries out rows 1 to 22 with the controls, and calls after_row with the number of
+## each.
+static func carry_out_rows(s: Show, after_row: Callable = Callable()) -> void:
 	for i: int in Data.ROWS.size():
 		var number := i + 1
 		var row: Dictionary = Data.ROWS[i]
@@ -79,6 +80,8 @@ func test_cases_57_and_58_the_rows_of_section_12() -> String:
 				s.send()
 		s.eq("open after row %d" % number, s.open(), row["then"])
 		_has_reread_line(s, "after row %d" % number, number in [20, 21])
+		if after_row.is_valid():
+			after_row.call(number)
 		match number:
 			8:
 				s.eq("the draft after row 8", s.c.draft(), Data.DRAFT_ROW_8)
@@ -93,6 +96,11 @@ func test_cases_57_and_58_the_rows_of_section_12() -> String:
 				s.eq("the form after row 21", s.held(), {"KindChoice": ["experiment"],
 						"WritingBox": Data.ROWS[15]["say"]["text"], "NameBox": "Make the Sums Hold"})
 	s.eq("the draft after row 22", s.c.draft(), Data.DRAFT_ROW_22)
+
+
+func test_cases_57_and_58_the_rows_of_section_12() -> String:
+	var s := Show.new(Data.new_one(Shared.real_pack()))
+	carry_out_rows(s)
 	s.eq("signals", [s.kept.size(), s.opened], [19, ["linked", "entry_2"]])
 	s.eq("the button", s.text("SendButton"), "Begin")
 	s.send()

@@ -2,8 +2,7 @@ extends RefCounted
 ## Saving after every action, and coming back with "Continue". Case numbers are those of
 ## hub/specs/play-screen.md, section 13.2. To close and open the program is
 ## Play.reopen(): a new scene on the same folder, with another seed.
-##
-## Left for later orders: the forms of creation in 79.
+## Coming back to a wizard being made is in test_play_screen_creation_continue.gd.
 
 const Shared := preload("res://tests/test_play_screen.gd")
 const Start := preload("res://tests/test_start_screen.gd")

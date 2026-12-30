@@ -2,7 +2,7 @@ extends RefCounted
 ## The creation screen by itself in the tree, worked with its real controls. Case
 ## numbers are those of hub/specs/play-screen.md, section 13.2, with the draft of the
 ## Creation read in place of the saved file. The other files named
-## test_creation_screen_... use the class Show below.
+## test_creation_screen_... and test_play_screen_creation_... use the class Show below.
 
 const Errors := preload("res://tests/test_game.gd").ScriptErrors
 const Data := preload("res://tests/test_creation_data.gd")
@@ -73,7 +73,9 @@ var _script_errors := Errors.new()
 
 
 ## A creation screen in the tree, driven through its controls. finish() ends every
-## test: it frees the screen and returns what went wrong.
+## test: it frees the screen and returns what went wrong. With a screen that is in the
+## tree already, as in the main scene, that one is driven and stays as it is, and
+## whoever made it frees it.
 class Show:
 	var c: Creation
 	var screen: CreationScreen
@@ -86,18 +88,22 @@ class Show:
 	var opened := []
 
 	func _init(session: Data.Session, limits: Dictionary = Data.LIMITS,
-			size: Vector2 = Vector2(1280, 720), reread_entries: bool = false) -> void:
+			size: Vector2 = Vector2(1280, 720), reread_entries: bool = false,
+			made: CreationScreen = null) -> void:
 		problems = session.problems
 		c = session.c
-		screen = CreationScreen.new(c, limits, reread_entries)
-		screen.theme = Theme.new()
-		screen.theme.default_font_size = 16
-		screen.size = size
+		screen = made
+		if made == null:
+			screen = CreationScreen.new(c, limits, reread_entries)
+			screen.theme = Theme.new()
+			screen.theme.default_font_size = 16
+			screen.size = size
 		screen.answer_accepted.connect(func(result: Dictionary) -> void: kept.append(result))
 		screen.question_opened.connect(func(id: String) -> void: opened.append(id))
 		screen.begun.connect(func(result: Dictionary) -> void: begun.append(result))
 		screen.question_shown.connect(func(text: String) -> void: numbers.append(text))
-		root().add_child(screen)
+		if made == null:
+			root().add_child(screen)
 
 	static func root() -> Window:
 		return (Engine.get_main_loop() as SceneTree).root
@@ -297,6 +303,32 @@ static func held_for(id: String, answer: Dictionary) -> Dictionary:
 # --- From the first question to "Begin" ---
 
 
+## The question that was just opened for the first time, whole: case 56.
+static func check_new_question(s: Show, id: String) -> void:
+	s.eq("the open question", s.open(), id)
+	var row: Array = RITUAL_ROWS["entry_2" if id in ["entry_3", "entry_4"] else id]
+	var guidance: String = s.c.current_question()["text"]
+	s.eq("number at " + id, s.screen.question_number(),
+			"Question %d of 17" % (Data.IDS.find(id) + 1))
+	s.eq("heading at " + id, s.text("QuestionHeading"),
+			row[0].replace("entry 2", "entry " + id.right(1)))
+	s.eq("button at " + id, s.text("SendButton"), row[1])
+	s.eq("parts at " + id, s.parts(), row[2])
+	s.eq("texts at " + id, s.lines(s.node("QuestionArea")),
+			([] if id == "name" else [guidance]) + row[3])
+	s.eq("no guidance at " + id, guidance == "", id == "name")
+	var first: Control = s.node("NameBox")
+	for other: String in ["WritingBox", "KindChoice"]:
+		if s.node(other) != null:
+			first = s.node(other)
+	s.eq("focus at " + id, s.focus(),
+			first.get_child(0) if first.name == &"KindChoice" else first)
+	for value: Variant in s.held().values():
+		s.eq("nothing is filled in at " + id, value in ["", [], false], true)
+	s.eq("error line at " + id, s.text("ErrorLine"), "")
+	s.eq("no note at " + id, s.node("BeginNote"), null)
+
+
 ## Without NewWizardButton and TopBar. QuestionNumber is the text for the caller.
 func test_case_56_all_questions_of_the_real_pack() -> String:
 	var data := real_pack()
@@ -304,28 +336,8 @@ func test_case_56_all_questions_of_the_real_pack() -> String:
 	var numbers := []
 	for i in Data.IDS.size():
 		var id: String = Data.IDS[i]
-		s.eq("the open question", s.open(), id)
-		var row: Array = RITUAL_ROWS["entry_2" if id in ["entry_3", "entry_4"] else id]
-		var guidance: String = s.c.current_question()["text"]
+		check_new_question(s, id)
 		numbers.append("Question %d of 17" % (i + 1))
-		s.eq("number at " + id, s.screen.question_number(), numbers[-1])
-		s.eq("heading at " + id, s.text("QuestionHeading"),
-				row[0].replace("entry 2", "entry " + id.right(1)))
-		s.eq("button at " + id, s.text("SendButton"), row[1])
-		s.eq("parts at " + id, s.parts(), row[2])
-		s.eq("texts at " + id, s.lines(s.node("QuestionArea")),
-				([] if id == "name" else [guidance]) + row[3])
-		s.eq("no guidance at " + id, guidance == "", id == "name")
-		var first: Control = s.node("NameBox")
-		for other: String in ["WritingBox", "KindChoice"]:
-			if s.node(other) != null:
-				first = s.node(other)
-		s.eq("focus at " + id, s.focus(),
-				first.get_child(0) if first.name == &"KindChoice" else first)
-		for value: Variant in s.held().values():
-			s.eq("nothing is filled in at " + id, value in ["", [], false], true)
-		s.eq("error line at " + id, s.text("ErrorLine"), "")
-		s.eq("no note at " + id, s.node("BeginNote"), null)
 		s.fill(Data.DRAFT_ROW_22["answers"][id] if id != "name" else {"name": "  Ines Marlow "})
 		s.send()
 	s.eq("numbers told", s.numbers, numbers + [""])

@@ -63,7 +63,7 @@ How text is treated, the same as in play:
 ### 3.1 The file
 
 A fourth file in the pack's folder, `creation.json`. Its place in the format is
-settled in the later revision of `prompt-pack-format.md`; this is the proposal.
+`prompt-pack-format.md`, section 7.5.
 
 - The file is **optional**. A pack without it offers only its ready-made wizard.
 - It is JSON under the rules of `prompt-pack-format.md`, section 2: unknown fields are errors, text is trimmed, whole numbers become ints.
@@ -434,7 +434,8 @@ the `entry` questions**. They have the form of a line in play:
 
 Layout, node names and keyboard are left to the later revision of `play-screen.md`.
 Wording in quotation marks is exact. Numbers, names and limits in it are examples,
-filled in from the pack, the answers and `balance.gd`.
+filled in from the pack, the answers and the limits this creation was made with
+(`save-and-resume.md`, 2.3).
 
 ### 10.1 On every question
 

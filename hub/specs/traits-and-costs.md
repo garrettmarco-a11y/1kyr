@@ -1,8 +1,8 @@
 # Spec: traits and costs
 
-Stage 1. Covers Skills, Resources, Traditions, Characters, every way of paying a
-cost, and death when a cost cannot be paid. These are headless rules in
-`scripts/sim/`. `hub/decisions.md` wins over this file.
+Stage 1, brought up to Stage 2. Covers Skills, Resources, Traditions, Characters,
+every way of paying a cost, and death when a cost cannot be paid. These are headless
+rules in `scripts/sim/`. `hub/decisions.md` wins over this file.
 
 Owned by other specs, and only referred to here:
 
@@ -10,6 +10,8 @@ Owned by other specs, and only referred to here:
 - `prompts-and-movement.md`: the order steps run in, the requests sent to the player, game end.
 - `prompt-pack-format.md`: the fields of each step, and the ready-made wizard's data.
 - `play-screen.md`: what the player sees.
+- `wizard-creation.md`: the questions of creation, "Begin", and the created wizard.
+- `save-and-resume.md`: the save file, and the fields of the saved state.
 
 ## 1. What the player sees and does
 
@@ -46,8 +48,8 @@ Words used below:
 
 ### 2.2 Ids and order
 
-- Traits in the ready-made wizard keep the ids given in the pack.
-- A trait gained in play gets `<kind>_<n>`, such as `skill_1`. `n` starts at 1 for each kind and rises by 1; a number that would repeat an existing id is passed over.
+- Traits in the ready-made wizard keep the ids given in the pack, and those of a created wizard the ids given at "Begin" (`wizard-creation.md`, 9.2).
+- A trait gained in play gets `<kind>_<n>`, such as `skill_1`. `n` starts at 1 for each kind and rises by 1; a number that would repeat an existing id is passed over. The last number given out for each kind is part of the saved state (`save-and-resume.md`, 2.6).
 - Rules compare ids, never names. Two traits may have the same name.
 - Traits are kept in the order they were gained. Every list of options runs Skills, then Resources, then Traditions, then Characters, each in that order.
 
@@ -62,8 +64,11 @@ Constants for `scripts/sim/balance.gd`:
 | `TRAIT_NAME_MIN_LENGTH` | 1 | shortest name after trimming, in characters |
 | `TRAIT_NAME_MAX_LENGTH` | 80 | longest name after trimming, in characters |
 
-There is no limit on how many traits of any kind a wizard holds. The starting
-traits are pack data, not constants.
+The limits also apply to names typed in creation, and to the wizard's own name. A
+game uses the limits it began with (`save-and-resume.md`, 2.3).
+
+There is no limit on how many traits of any kind a wizard holds. The traits of the
+ready-made wizard, and how many creation asks for, are pack data, not constants.
 
 ## 3. Filters
 
@@ -125,7 +130,7 @@ nothing (section 8).
 
 - **Gain:** adds a Tradition: Magical, unchecked, held, with no linked trait. The player gives a name.
 - **Check**, **uncheck** and **lose** work as they do for Skills.
-- **Linked trait:** a record of which trait came with the Tradition. It has no effect in Stage 1. Losing or killing the linked trait does not change the Tradition or its `linked_id`, and losing the Tradition does not change the linked trait.
+- **Linked trait:** a record of which trait came with the Tradition. It is made with the Tradition in wizard creation, or given by the ready-made wizard. It has no effect in Stages 1 and 2. Losing or killing the linked trait does not change the Tradition or its `linked_id`, and losing the Tradition does not change the linked trait.
 
 ### 4.4 Characters
 
@@ -255,6 +260,7 @@ from prompts. The builder may choose other names; the behaviour is fixed.
 - **Status of a step:** `ready`, `skipped` or `death`, without changing anything. Sections 5.6 and 5.7 use this.
 - **Offer for a step:** the list of legal options. Each has the trait's `id`, the `action` (`check`, `lose`, `uncheck` or `kill`) and `substitute` (true for an option from the substitute offer that is not the kind and type asked for). An unchecked Tradition offered for a cost always has `substitute` true.
 - **Carry out a step with an answer:** the result is `done` (with the trait's id, the action and its type), `skipped`, `death` (with its cause) or `error`.
+- **Hand out the whole state** as plain data, and be made again from it. The fields are in `save-and-resume.md`, 2.6.
 
 An answer is checked against a freshly worked out offer. On an error nothing
 changes and the same request stands. The first of these that applies is returned:

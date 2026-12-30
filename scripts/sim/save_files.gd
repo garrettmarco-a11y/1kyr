@@ -12,6 +12,12 @@ extends RefCounted
 ## player saw. It is the SHA-256 of the file, UNREADABLE for a file that cannot be
 ## read, or "" for no saved game. After that, save() follows every accepted action.
 ##
+## Two readings, which change nothing:
+##   is_still(seen)    whether the saved game is still the one that was seen. Ask it
+##                     when a button of the start screen is pressed.
+##   was_ever_saved()  whether the present game has ever been saved. After save_failed
+##                     it decides what the player would lose by closing the window.
+##
 ## Errors: save_failed, save_changed, set_aside_failed. "" is none.
 ## Data is described in save_files_format.gd; everything handed out is a copy.
 
@@ -29,6 +35,9 @@ var _known := {}
 
 ## What the player saw of the old file that is still to be put aside (9.3); "" if none.
 var _to_put_aside := ""
+
+## Whether the present game is in a file: it was opened from one or saved to one.
+var _was_saved := false
 
 
 ## fits is given the data of a file and returns whether it fits (8.1, row 10).
@@ -66,7 +75,15 @@ func continue_game(seen: String) -> Dictionary:
 	if same:
 		_known[seen] = true
 		_to_put_aside = ""
+		_was_saved = true
 	return now
+
+
+## Whether the saved game is still the one that was seen, by the `sha256` that look()
+## returned (9.1). No saved game stays the same while there is none, and one that
+## cannot be read while it cannot be read.
+func is_still(seen: String) -> bool:
+	return _find()["sha256"] == seen
 
 
 ## The name that a game set aside now would get, for the question to the player.
@@ -91,6 +108,7 @@ func set_aside(seen: String) -> Dictionary:
 			return {"error": "set_aside_failed", "name": ""}
 	_known.clear()
 	_to_put_aside = ""
+	_was_saved = false
 	return {"error": "", "name": new_name}
 
 
@@ -98,6 +116,7 @@ func set_aside(seen: String) -> Dictionary:
 func start_without_saving(seen: String) -> void:
 	_known.clear()
 	_to_put_aside = seen
+	_was_saved = false
 
 
 # --- Saving ---
@@ -120,7 +139,15 @@ func save(data: Dictionary) -> Dictionary:
 		if error != "":
 			break
 		error = step.call()
+	if error == "":
+		_was_saved = true
 	return {"error": error}
+
+
+## True once continue_game() or a save() has worked. False for a new object, and
+## again once set_aside() has worked or start_without_saving() was called.
+func was_ever_saved() -> bool:
+	return _was_saved
 
 
 ## Step 1. Returns {"error": ..., "bytes": ...}.

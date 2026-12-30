@@ -20,6 +20,10 @@ extends RefCounted
 ##   "death"    with "cause": {"reason", "step_kind", "filters"}
 ##   "error"    with "error", a word from section 8 of the spec
 ##
+## to_data() hands out {"list", "last_numbers", "over"} as plain data, and
+## Traits.from_data() makes a Traits from it that goes on the same
+## (save-and-resume.md, 2.6).
+##
 ## Everything passed in is copied and everything handed out is a copy.
 
 const TYPES := ["mundane", "magical"]
@@ -61,6 +65,21 @@ func _init(limits: Dictionary, starting: Dictionary = {}) -> void:
 		_by_kind[kind] = []
 		for given: Dictionary in starting.get(_LISTS[kind], []):
 			_by_kind[kind].append(_new_trait(kind, given["id"], given))
+
+
+## Makes a Traits again from what to_data() gave.
+static func from_data(limits: Dictionary, data: Dictionary) -> Traits:
+	var made := Traits.new(limits)
+	for item: Dictionary in data["list"]:
+		made._by_kind[item["kind"]].append(item.duplicate(true))
+	made._last_number = data["last_numbers"].duplicate()
+	made._over = data["over"]
+	return made
+
+
+## The whole state as plain data, as a copy.
+func to_data() -> Dictionary:
+	return {"list": all_traits(), "last_numbers": _last_number.duplicate(), "over": _over}
 
 
 # --- Reading ---

@@ -1,7 +1,7 @@
 # Spec: Projects, Relationships and Archive
 
-Stage 1. Covers the five shared slots, entries, completing a Project, giving
-things up, and the Archive. These are headless rules in `scripts/sim/`.
+Stage 1, brought up to Stage 2. Covers the five shared slots, entries, completing a
+Project, giving things up, and the Archive. These are headless rules in `scripts/sim/`.
 `hub/decisions.md` wins over this file.
 
 Owned by other specs, and only referred to here:
@@ -10,6 +10,8 @@ Owned by other specs, and only referred to here:
 - `prompts-and-movement.md`: the order steps run in, the requests sent to the player, the entry every prompt must produce, game end and the summary.
 - `prompt-pack-format.md`: the fields of each step and the ready-made wizard's data.
 - `play-screen.md`: what the player sees.
+- `wizard-creation.md`: the questions of creation, "Begin", and the created wizard.
+- `save-and-resume.md`: the save file, and the fields of the saved state.
 
 ## 1. What the player sees and does
 
@@ -36,7 +38,11 @@ Constants for `scripts/sim/balance.gd`:
 | `ENTRY_TEXT_MAX_LENGTH` | 500 | longest entry |
 
 Names and texts have white space removed from both ends before their length is
-checked, and are otherwise kept as typed.
+checked, and are otherwise kept as typed. These limits also apply to what is typed in
+creation.
+
+A game uses the limits it began with (`save-and-resume.md`, 2.3), and
+`COMPLETION_UNCHECKS` is one of them.
 
 ## 3. Data
 
@@ -79,7 +85,7 @@ An entry is in the `entries` list of a container only while it is `active` or
 
 ### 3.3 Ids and order
 
-- Containers and entries in the ready-made wizard keep the ids given in the pack.
+- Containers and entries in the ready-made wizard keep the ids given in the pack, and those of a created wizard the ids given at "Begin" (`wizard-creation.md`, 9.2).
 - Those made in play get `<kind>_<n>`, such as `project_1` or `encounter_1`. `n` starts at 1 for each kind and rises by 1; a number that would repeat an existing id is passed over.
 - Rules compare ids, never names.
 - Options that are containers are listed in the order the containers were made. Options that are entries are listed in the order the entries were made, wherever they are now.
@@ -279,6 +285,7 @@ form matches `traits-and-costs.md`.
 - **Status of a step:** `ready` or `skipped`, without changing anything. Nothing here causes death by cost. An option inside a choice, or an optional step, is offered only when `ready`.
 - **Next question for a step:** what is being asked, and the legal options by id. "New container" and "none" are options of their own, not ids.
 - **Carry out an answer:** the next question; or `done`, with the ids of entries and containers changed and of any Project completed; or `skipped`; or `game_over`, with its reason; or an error.
+- **Hand out the whole state** as plain data, the open question and a container half given up included, and be made again from it. The fields are in `save-and-resume.md`, 2.7.
 
 | Step | Skipped when |
 |---|---|

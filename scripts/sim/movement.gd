@@ -14,6 +14,10 @@ extends RefCounted
 ##   went_past_last: the move itself pointed past the last prompt. Passing
 ##       used-up prompts beyond the last one does not set it.
 ##   no_entries_left: no entry was found, and the marker stayed where it was
+##
+## to_data() hands out {"marker", "used"} as plain data, and Movement.from_data()
+## makes a Movement from it that goes on the same (save-and-resume.md, 2.5). The
+## generator is not part of it: its seed and state are the caller's to keep.
 
 const FIRST_PROMPT := 1
 
@@ -36,6 +40,21 @@ func _init(entry_counts: Array, wraps: bool, rng: RandomNumberGenerator,
 	_rng = rng
 	_forward_sides = limits["FORWARD_DIE_SIDES"]
 	_back_sides = limits["BACK_DIE_SIDES"]
+
+
+## Makes a Movement again from what to_data() gave. The rest is as for new().
+## Draws nothing.
+static func from_data(entry_counts: Array, wraps: bool, rng: RandomNumberGenerator,
+		limits: Dictionary, data: Dictionary) -> Movement:
+	var made := Movement.new(entry_counts, wraps, rng, limits)
+	made._marker = data["marker"]
+	made._used_counts.assign(data["used"])
+	return made
+
+
+## The whole state as plain data, as a copy.
+func to_data() -> Dictionary:
+	return {"marker": _marker, "used": used_counts()}
 
 
 ## The number of the current prompt.

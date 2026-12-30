@@ -1,15 +1,19 @@
 class_name CreationScreen
 extends Control
-## The questions of creation, one at a time, up to the look over and "Begin", as in
-## hub/specs/play-screen.md, section 18. It decides no rule: it sends what the form
-## holds to a Creation, and shows what that has open next.
+## The questions of creation, one at a time, up to the look over and "Begin", with the
+## answers and the traits so far beside them, as in hub/specs/play-screen.md, section
+## 18. It decides no rule: it sends what the form holds to a Creation, or asks it to
+## open another question, and shows what that has open next.
 ##
 ## For the caller:
 ##
-##   CreationScreen.new(creation, limits)
+##   CreationScreen.new(creation, limits, reread_entries = false)
 ##       creation  the Creation to go on with, at any question or at the look over.
 ##                 The caller may read it, and open another question in it
 ##       limits    those that creation was made with
+##       reread_entries  whether the line about reading the starting entries again is
+##                 showing: after "Continue" the field of that name in the save
+##                 (save-and-resume.md, 2.8)
 ##   Connect the signals, then add it to the tree: it shows the open question as soon
 ##   as it is there. It fills whatever size it is given, has no smallest size of its
 ##   own, and takes its text size from the theme around it.
@@ -17,6 +21,10 @@ extends Control
 ##   answer_accepted(result)  once for each accepted answer, with what
 ##       Creation.answer() gave. The draft holds the answer already, and the screen
 ##       still shows the old question: save here
+##   question_opened(id)  once each time the player has opened another question, by
+##       "Back" or by a row of the answers. The draft has it open already, and the
+##       screen still shows the old question: save here too. Pressing the row of the
+##       question that is open does not emit it, nor does show_open_question()
 ##   begun(result)  after an accepted "Begin", with what Creation.begin() gave:
 ##       "wizard" and "history". The screen then does nothing more. Take it away
 ##   question_shown(number_text)  each time a question or the look over is shown, the
@@ -26,7 +34,8 @@ extends Control
 ##   question_number()     "Question 5 of 17" for the top bar, "" at the look over
 ##   show_open_question()  shows the question that creation has open now. Call it
 ##       after opening another one. What was typed and not accepted is dropped
-##   right_column          the empty right half of the width, to be filled
+##   reread_entries        whether that line is showing, for the save. To be read only.
+##       It is up to date when answer_accepted or question_opened comes
 ##
 ## It opens no file, saves nothing and makes no Game. The outline of a control that
 ## was clicked is left to the main scene, which sees to it for every screen.
@@ -35,6 +44,7 @@ extends Control
 ## returns; those follow on the next frame.
 
 signal answer_accepted(result: Dictionary)
+signal question_opened(id: String)
 signal begun(result: Dictionary)
 signal question_shown(number_text: String)
 
@@ -50,9 +60,12 @@ const _TRAIT_HEADINGS := {
 	"tradition": "Traditions (all Magical)",
 	"character": "Characters",
 }
+## How the traits and the answers share the height that is left: 80 to 20 (18.1).
+const _TRAIT_SHARE := 4
+const _ANSWER_SHARE := 1
 const _CONTAINERS := {"encounter": "Relationship: %s", "experiment": "Project: %s"}
 
-var right_column := UiParts.column()
+var reread_entries := false
 
 var _creation: Creation
 var _limits: Dictionary
@@ -65,21 +78,38 @@ var _question_area: ScrollContainer = null
 var _form: CreationForm = null
 var _error_line: Label = null
 var _send_button: Button = null
+## Null at the first question.
+var _back_button: Button = null
+
+var _right := UiParts.column()
+## Kept from one question to the next, and with it how far it is scrolled.
+var _answer_list := AnswerList.new()
+## Made anew for each starting entry, and null at any other question.
+var _trait_area: TraitArea = null
+var _reminder: Label = null
+## True from the opening of a question until its row has been scrolled to.
+var _row_is_new := false
 
 
-func _init(creation: Creation, limits: Dictionary) -> void:
+func _init(creation: Creation, limits: Dictionary, shows_reread_line: bool = false) -> void:
 	name = "CreationScreen"
 	_creation = creation
 	_limits = limits
+	reread_entries = shows_reread_line
 	# Names and entries are the player's own words, never keys to translate.
 	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_left.name = "LeftColumn"
-	right_column.name = "RightColumn"
+	_right.name = "RightColumn"
+	_right.add_child(UiParts.heading(CreationWording.ANSWERS_HEADING))
+	_answer_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_answer_list.size_flags_stretch_ratio = _ANSWER_SHARE
+	_answer_list.answer_pressed.connect(_on_answer_pressed)
+	_right.add_child(_answer_list)
 	var columns := HBoxContainer.new()
 	columns.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for part: Control in [_left, VSeparator.new(), right_column]:
+	for part: Control in [_left, VSeparator.new(), _right]:
 		columns.add_child(part)
 	add_child(columns)
 	# New text has no width yet, so for a moment the columns are very tall. As in
@@ -103,6 +133,10 @@ func show_open_question() -> void:
 		return  # "Begin" was accepted, and nothing is open any more
 	UiParts.clear(_left)
 	_form = null
+	if reread_entries:
+		var reread_line := UiParts.line(CreationWording.REREAD)
+		reread_line.name = "RereadLine"
+		_left.add_child(reread_line)
 	var heading := UiParts.heading(CreationWording.heading(question, _tradition_name()))
 	heading.name = "QuestionHeading"
 	_left.add_child(heading)
@@ -124,18 +158,61 @@ func show_open_question() -> void:
 	_send_button.name = "SendButton"
 	UiParts.link_arrows([_send_button])
 	_left.add_child(_send_button)
+	_add_back()
+	_show_traits(question["kind"] == "entry")
+	_answer_list.show_answers(_creation.questions(), _creation.draft()["answers"],
+			_creation.wizard(), question["id"])
+	_row_is_new = true
+	_scroll_later()
 	_on_kind_changed()
 
 	# The repeats of the key that led here must not reach the new controls.
 	_key_is_used = true
-	if _form == null:
-		_question_area.grab_focus()
-	else:
-		_form.controls()[0].grab_focus()
+	_focus_first()
 	question_shown.emit(question_number())
 
 
+func _focus_first() -> void:
+	var first: Control = _question_area if _form == null else _form.controls()[0]
+	first.grab_focus()
+
+
 # --- Building ---
+
+
+func _add_back() -> void:
+	_back_button = null
+	if _question_before() == "":
+		return
+	_back_button = UiParts.button(CreationWording.BACK, _go_back)
+	_back_button.name = "BackButton"
+	UiParts.link_arrows([_back_button])
+	_left.add_child(_back_button)
+	var note := UiParts.line(CreationWording.BACK_NOTE)
+	note.name = "BackNote"
+	_left.add_child(note)
+
+
+## The traits and the reminder stand above the answers while a starting entry is
+## asked for, and are not there otherwise.
+func _show_traits(are_shown: bool) -> void:
+	if _trait_area != null:
+		for part: Control in [_trait_area, _reminder]:
+			_right.remove_child(part)
+			part.queue_free()
+		_trait_area = null
+		_reminder = null
+	if not are_shown:
+		return
+	_trait_area = TraitArea.new()
+	_trait_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_trait_area.size_flags_stretch_ratio = _TRAIT_SHARE
+	_trait_area.show_traits(_creation.wizard(), _limits)
+	_reminder = TraitArea.make_reminder()
+	_right.add_child(_trait_area)
+	_right.add_child(_reminder)
+	_right.move_child(_trait_area, 0)
+	_right.move_child(_reminder, 1)
 
 
 func _add_question_area(content: Control) -> void:
@@ -168,14 +245,21 @@ func _add_question_area(content: Control) -> void:
 func _on_kind_changed() -> void:
 	var chosen := "" if _form == null else _form.chosen_kind()
 	_send_button.text = CreationWording.send_button(_creation.current_question(), chosen)
-	var controls: Array[Control] = [_send_button, _question_area]
+	# The order of 18.8.
+	var controls: Array[Control] = [_send_button]
+	if _back_button != null:
+		controls.append(_back_button)
 	if _form == null:
-		controls.reverse()
+		controls.push_front(_question_area)
 	else:
+		controls.append(_question_area)
 		for control: Control in _form.controls():
 			if not control.focus_entered.is_connected(_scroll_later):
 				control.focus_entered.connect(_scroll_later)
 		controls = _form.controls() + controls
+	if _trait_area != null:
+		controls.append(_trait_area)
+	controls.append_array(_answer_list.controls())
 	UiParts.link_tab(controls)
 
 
@@ -235,6 +319,7 @@ func _send() -> void:
 		_error_line.text = ""
 		begun.emit(result)
 	else:
+		reread_entries = result["reread_entries"]
 		answer_accepted.emit(result)
 		show_open_question()
 
@@ -246,6 +331,41 @@ func _show_refusal(result: Dictionary, question: Dictionary) -> void:
 		show_open_question()
 	_error_line.text = CreationWording.refusal_line(
 			result, question, _creation.questions(), _limits)
+
+
+# --- Opening another question ---
+
+
+## The id of the question before the open one, or "" at the first. Before the look
+## over comes the last question.
+func _question_before() -> String:
+	var before := ""
+	var open_id: String = _creation.current_question()["id"]
+	for question: Dictionary in _creation.questions():
+		if question["id"] == open_id:
+			break
+		before = question["id"]
+	return before
+
+
+func _go_back() -> void:
+	if not _creation.current_question().is_empty():
+		_open(_question_before())
+
+
+func _on_answer_pressed(id: String) -> void:
+	_key_is_used = true
+	if id == _creation.current_question().get("id"):
+		_focus_first()
+	else:
+		_open(id)
+
+
+func _open(id: String) -> void:
+	_key_is_used = true
+	if _creation.open_question(id)["error"] == "":
+		question_opened.emit(id)
+		show_open_question()
 
 
 # --- Keys and scrolling ---
@@ -268,9 +388,15 @@ func _scroll_later() -> void:
 		get_tree().process_frame.connect(_scroll, CONNECT_ONE_SHOT)
 
 
-## Shows the control of the form that has the focus, if one has.
+## Shows the row of a question that was just opened, and the control of the form that
+## has the focus, if one has.
 func _scroll() -> void:
-	if not is_inside_tree() or _form == null:
+	if not is_inside_tree():
+		return
+	if _row_is_new:
+		_row_is_new = false
+		_answer_list.scroll_to_open()
+	if _form == null:
 		return
 	var control := get_viewport().gui_get_focus_owner()
 	if control in _form.controls():

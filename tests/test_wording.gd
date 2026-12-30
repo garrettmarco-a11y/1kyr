@@ -11,6 +11,13 @@ const CHECK := {"kind": "check_skill"}
 const LOSE_RESOURCE := {"kind": "lose_resource"}
 const EXPERIMENT := "experiment"
 const ENCOUNTER := "encounter"
+## Those a request or an error line may name.
+const LIMITS := {
+	"MAX_ENTRIES_PER_CONTAINER": 3,
+	"TRAIT_NAME_MAX_LENGTH": 80,
+	"CONTAINER_NAME_MAX_LENGTH": 80,
+	"ENTRY_TEXT_MAX_LENGTH": 500,
+}
 
 
 # --- Section 4: the roll. Case 10 of section 13.2 ---
@@ -653,10 +660,10 @@ func test_place_entry() -> String:
 
 func test_character_count() -> String:
 	return _same([
-		WordingScript.character_count(""),
-		WordingScript.character_count(" \n" + "a".repeat(62) + "  "),
-		WordingScript.character_count("a".repeat(500)),
-		WordingScript.character_count("a".repeat(512)),
+		WordingScript.character_count("", 500),
+		WordingScript.character_count(" \n" + "a".repeat(62) + "  ", 500),
+		WordingScript.character_count("a".repeat(500), 500),
+		WordingScript.character_count("a".repeat(512), 500),
 	], ["0 of 500 characters", "62 of 500 characters", "500 of 500 characters",
 		"512 of 500 characters: 12 too many"])
 
@@ -678,7 +685,7 @@ func test_refusal_lines() -> String:
 		["not_legal", "create_trait", "That cannot be done now."],
 	]
 	for row: Array in rows:
-		var problem := _same(WordingScript.refusal_line(row[0], row[1]), "Not accepted: " + row[2])
+		var problem := _same(WordingScript.refusal_line(row[0], row[1], LIMITS), "Not accepted: " + row[2])
 		if problem != "":
 			return problem
 	return ""
@@ -725,6 +732,90 @@ func test_answered_and_history() -> String:
 			"kind": EXPERIMENT, "text": "x"}),
 	], ["Prompts answered: 7 of 12", "Prompts answered: 7",
 		"Prompt 8, first entry - Encounter", "Prompt 5, entry 4 - Experiment"])
+
+
+func test_history_heading_before_the_first_prompt() -> String:
+	var line := {"turn": 0, "prompt": 0, "entry": 0, "id": "e_new", "kind": ENCOUNTER, "text": "x"}
+	return _same([
+		WordingScript.history_heading(line),
+		WordingScript.history_heading(line.merged({"kind": EXPERIMENT}, true)),
+	], ["Before the first prompt - Encounter", "Before the first prompt - Experiment"])
+
+
+# --- Limits other than those of balance.gd ---
+
+
+func test_limits_are_the_ones_given() -> String:
+	var limits := {"MAX_ENTRIES_PER_CONTAINER": 4, "TRAIT_NAME_MAX_LENGTH": 40,
+			"CONTAINER_NAME_MAX_LENGTH": 30, "ENTRY_TEXT_MAX_LENGTH": 600}
+	var request := _request("place_entry", "create_entry", ["c_office"], {"entry_id": "e_new"})
+	var words := WordingScript.request_words(request, {"kind": "create_entry"}, _record(), limits)
+	return _same([
+		words["groups"][0]["options"][0]["text"],
+		WordingScript.character_count("a".repeat(601), 600),
+		WordingScript.refusal_line("text_too_long", "write_entry", limits),
+		WordingScript.refusal_line("name_too_long", "create_trait", limits),
+		WordingScript.refusal_line("name_too_long", "create_character", limits),
+		WordingScript.refusal_line("name_too_long", "place_entry", limits),
+	], [
+		"The Office (2 of 4)",
+		"601 of 600 characters: 1 too many",
+		"Not accepted: That is too long. The limit is 600 characters.",
+		"Not accepted: That name is too long. The limit is 40 characters.",
+		"Not accepted: That name is too long. The limit is 40 characters.",
+		"Not accepted: That name is too long. The limit is 30 characters.",
+	])
+
+
+# --- 10.2 and 18.5: one trait ---
+
+
+func test_trait_lines() -> String:
+	var skill := {"id": "s", "name": "Call Fog", "kind": "skill", "type": "magical",
+			"checked": false, "lost": false}
+	var resource := {"id": "r", "name": "The Ferry Office", "kind": "resource", "type": "mundane",
+			"lost": false, "stationary": true}
+	var tradition := {"id": "t", "name": "Tidal Arithmetic", "kind": "tradition", "type": "magical",
+			"checked": false, "lost": false, "linked_id": "clerk"}
+	var clerk := _character("clerk", "The Drowned Clerk", "magical", "hostile")
+	var pim := _character("pim", "Pim", "magical", "neutral", true)
+	var checked := {"checked": true}
+	var lost := {"lost": true}
+	# The trait, what changes in it, its description, whether to say Magical, the line.
+	var rows := [
+		[skill, {}, "", false, "[ ] Call Fog - Magical"],
+		[skill, checked, "", false, "[x] Call Fog - Magical, checked"],
+		[skill, lost, "", false, "LOST Call Fog - Magical"],
+		[skill, {"checked": true, "lost": true}, "", true, "LOST Call Fog - Magical, checked"],
+		[resource, {}, "", false, "The Ferry Office - Mundane, stationary"],
+		[resource, {"stationary": false}, "", true, "The Ferry Office - Mundane"],
+		[resource, lost, "", false, "LOST The Ferry Office - Mundane, stationary"],
+		[tradition, {}, "", false, "[ ] Tidal Arithmetic - linked to The Drowned Clerk"],
+		[tradition, {}, "", true, "[ ] Tidal Arithmetic - Magical, linked to The Drowned Clerk"],
+		[tradition, checked, "", false,
+			"[x] Tidal Arithmetic - checked, linked to The Drowned Clerk"],
+		[tradition, checked, "", true,
+			"[x] Tidal Arithmetic - Magical, checked, linked to The Drowned Clerk"],
+		[tradition, lost, "", true, "LOST Tidal Arithmetic - Magical, linked to The Drowned Clerk"],
+		[tradition, {"linked_id": ""}, "", false, "[ ] Tidal Arithmetic"],
+		[tradition, {"linked_id": ""}, "", true, "[ ] Tidal Arithmetic - Magical"],
+		[clerk, {}, "", true, "The Drowned Clerk - Magical, hostile"],
+		[pim, {}, "a lamp boy", false, "Pim, a lamp boy - Magical, neutral, Heir"],
+		[pim, {"alive": false, "death_cause": "prompt"}, "", false,
+			"DEAD Pim - Magical, neutral, Heir, killed"],
+		[clerk, {"alive": false, "death_cause": "age"}, "a ghost", false,
+			"DEAD The Drowned Clerk, a ghost - Magical, hostile, of age"],
+	]
+	for row: Array in rows:
+		var item: Dictionary = row[0].merged(row[1], true)
+		var before := item.duplicate(true)
+		var line := WordingScript.trait_line(item, {"clerk": "The Drowned Clerk"}, row[2], row[3])
+		var problem := _same(line, row[4])
+		if problem == "" and item != before:
+			problem = "the trait was changed"
+		if problem != "":
+			return problem
+	return ""
 
 
 # --- Data ---
@@ -843,7 +934,7 @@ func _marks(steps: Array, events: Array, request: Dictionary, expected: Array) -
 func _words(request: Dictionary, outer: Dictionary, expected: Dictionary,
 		record: Dictionary = _record()) -> String:
 	var before := [request.duplicate(true), outer.duplicate(true), record.duplicate(true)]
-	var words: Dictionary = WordingScript.request_words(request, outer, record)
+	var words: Dictionary = WordingScript.request_words(request, outer, record, LIMITS)
 	if [request, outer, record] != before:
 		return "something passed in was changed"
 	var found := {"question": words["question"], "lines": _pairs(words["lines"]), "options": [],

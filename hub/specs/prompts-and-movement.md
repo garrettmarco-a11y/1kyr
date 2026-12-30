@@ -1,8 +1,8 @@
 # Spec: prompts, movement and the turn
 
-Stage 1. Covers the dice, the prompt marker, repeat visits, carrying out a
-prompt's steps one request at a time, and the end of the game. These are headless
-rules in `scripts/sim/`. `hub/decisions.md` wins over this file.
+Stage 1, brought up to Stage 2. Covers the dice, the prompt marker, repeat visits,
+carrying out a prompt's steps one request at a time, and the end of the game. These
+are headless rules in `scripts/sim/`. `hub/decisions.md` wins over this file.
 
 Owned by other specs, and only referred to here:
 
@@ -10,6 +10,8 @@ Owned by other specs, and only referred to here:
 - `projects-relationships-archive.md`: slots, entries, completion, giving up, the Archive.
 - `prompt-pack-format.md`: the file format, the fields of each step, the ready-made wizard's data.
 - `play-screen.md`: what the player sees.
+- `wizard-creation.md`: the questions of creation, "Begin", and the created wizard.
+- `save-and-resume.md`: the save file, and what is offered after the end.
 
 "Entry" has two meanings in the draft. Here an **entry** is an Experiment or an
 Encounter, and a **prompt entry** is the first, second or third part of a prompt.
@@ -20,7 +22,10 @@ Encounter, and a **prompt entry** is the first, second or third part of a prompt
 2. Its steps are carried out in the order written. The player answers one question at a time.
 3. Every prompt entry leaves at least one new sentence on the record.
 4. The player rolls again, until the wizard dies, the last Relationship is lost, or the pack's number of prompts has been answered.
-5. The game ends with a summary: why it ended, everything the player wrote, and the final record. The player can start over.
+5. The game ends with a summary: why it ended, everything the player wrote, and the final record. The game is saved after every action (`save-and-resume.md`), and the player can start another.
+
+A game starts from the ready-made wizard or from a created one
+(`wizard-creation.md`).
 
 ## 2. What comes from the pack
 
@@ -42,9 +47,12 @@ Constants for `scripts/sim/balance.gd`:
 | `FORWARD_DIE_SIDES` | 10 | the die that moves the marker forward |
 | `BACK_DIE_SIDES` | 6 | the die that moves it back |
 
+A game uses the values it began with, which its save keeps (`save-and-resume.md`,
+2.3).
+
 ## 3. Rolling
 
-- The rules are given one `RandomNumberGenerator` when the game is made. They never create one, seed one or call the global random functions.
+- The rules are given one `RandomNumberGenerator` when the game is made. They never create one, seed one or call the global random functions. The one exception is opening a save, which sets the seed and then the state of the generator that was passed in; nothing else does.
 - Each roll draws exactly twice: **the d10 first**, `randi_range(1, FORWARD_DIE_SIDES)`, then **the d6**, `randi_range(1, BACK_DIE_SIDES)`. Nothing else in Stage 1 draws from it.
 - The move is d10 minus d6, from -5 to +9.
 
@@ -93,6 +101,7 @@ in step 4, and whether it was stopped at the first prompt or went past the last.
 - It goes up by 1 when a prompt entry is **finished**: its last step is done or skipped, and its closing entry (section 9), if it needs one, has been placed with every follow-up settled.
 - It does not go up when a prompt is shown, when one is passed, or when the game ends part-way through a prompt entry.
 - Every visit counts, including repeat visits to one prompt.
+- The starting entries of a created wizard do not raise the count.
 - Straight after it goes up, it is compared with the pack's prompt limit. If they are equal the game ends with the reason `prompt_limit`. So the last prompt is always answered in full.
 
 ## 7. The turn
@@ -103,10 +112,13 @@ in step 4, and whether it was stopped at the first prompt or went past the last.
 |---|---|---|
 | `ready_to_roll` | no question is open; the start of the game, and after each finished prompt entry | roll; declare a Mundane Character dead of age |
 | `answering` | a prompt entry is being carried out and exactly one request is open | answer the open request |
-| `game_over` | the game has ended | read the summary; start over |
+| `game_over` | the game has ended | read the summary |
 
 Reading the record, the open request or the history is legal in every state and
 changes nothing.
+
+Wizard creation comes before the game and is not one of its states. Starting another
+game is not an action of the finished game (11.4).
 
 ### 7.2 From one roll to the next
 
@@ -119,6 +131,9 @@ changes nothing.
 
 Between two actions the game is always in one of the three states. Moving, skipping
 steps and counting are never states of their own, so a test never has to wait.
+
+The whole state between two actions can be handed out as plain data, and a game made
+again from it goes on exactly the same. The fields are in `save-and-resume.md`, 2.4.
 
 A game that ends during step 3, 4 or 5 goes straight to `game_over`.
 
@@ -261,7 +276,7 @@ Errors added by this spec:
 
 | Error | When |
 |---|---|
-| `game_over` | any action but starting over or reading, once the game has ended |
+| `game_over` | any action but reading, once the game has ended |
 | `wrong_state` | rolling, or declaring a death of age, while a request is open; answering when none is open |
 | `bad_roll` | a given die is out of range |
 | `bad_value` | the answer has the wrong form for the request, such as a number for a text. A name, type or disposition left out is judged by the spec that owns it, in its own order |
@@ -292,9 +307,14 @@ given there.
 Each accepted `write_entry` answer adds one line to the history, at once, in the
 order written. A line holds:
 
-- the turn, from 1: the count at that moment plus 1;
+- the turn: the count at that moment plus 1;
 - the prompt number, and which of its entries was shown;
 - the entry's id, kind and text.
+
+The history begins with the starting lines the game is given when it is made
+(`wizard-creation.md`, 9.4), or empty if it is given none. In a starting line the
+turn, the prompt and the entry are 0, meaning before the first prompt. In a line
+written in play each is at least 1.
 
 The ready-made wizard's starting entries are not in the history, since the player
 did not write them. They are in the final record. A sentence stays in the history
@@ -307,17 +327,18 @@ ended.
 |---|---|
 | cause | the reason; for `unpaid_cost`, also what `traits-and-costs.md` section 6 lists; for either death part-way, the prompt number and which entry it was |
 | count | prompt entries answered in full |
-| history | every line, oldest first |
+| history | every line, oldest first, the starting lines before all others |
 | final record | every trait, container and entry in every state, and the Archive, as they stood at the end |
 
 The summary exists only in `game_over`, and is a copy: changing it changes nothing
 in the game.
 
-### 11.4 Starting over
+### 11.4 Another game
 
-- Starting over makes a new game from the same pack. The marker is on prompt 1, no prompt entry is used, the count is 0, the history is empty, no request is open, and the state is `ready_to_roll`.
-- The record is the ready-made wizard's again, unchanged by the last game, and the numbering of new ids starts again.
-- Nothing in the pack's data may be altered by play, or this would not hold.
+- The player gets there from the start screen, and the finished game's file is set aside first. What is offered after the end is in `save-and-resume.md`, section 9.
+- A new game is made from a pack and a wizard, with that wizard's starting lines if it was created. The marker is on prompt 1, no prompt entry is used, the count is 0, the history holds only the starting lines, if any, no request is open, and the state is `ready_to_roll`.
+- The record is that wizard's again, unchanged by the last game, and the numbering of new ids starts again.
+- Nothing in the data of the pack or the wizard may be altered by play, or this would not hold.
 - The generator is the one passed to the new game. The rules do not seed it again. If the same one is passed, its sequence carries on, so the rolls differ from the last game's. A test that wants the same game twice passes a new generator with the same seed.
 
 ## 12. Worked examples
@@ -507,13 +528,33 @@ out with Godot 4.8 stable:
 | 70 | any game that is over | alter the summary, then read it again | the second reading is unaltered |
 | 71 | an entry written on turn 1 and lost on turn 2 | finish the game | its line is still in the history at turn 1; its state in the record is `lost` |
 
-### Starting over
+### Another game
 
 | # | Start | Action | Expected |
 |---|---|---|---|
-| 72 | the game after case 67 | start over; compare with a game newly made from the pack | equal in every part: marker 1, count 0, nothing used, no history, no request, `ready_to_roll`, and the ready-made wizard's record |
-| 73 | the same | start over, roll 5, 5 | prompt 1, entry 1, whatever was used before |
+| 72 | the game after case 67 | make a new game from the same pack and wizard; compare with a game made from a fresh load of the pack | equal in every part: marker 1, count 0, nothing used, no history, no request, `ready_to_roll`, and the ready-made wizard's record |
+| 73 | the same | make a new game from the same pack and wizard, roll 5, 5 | prompt 1, entry 1, whatever was used before |
 | 74 | two games with the same seed, the second made after the first ended | the same answers to both | the same rolls, ids, history and final record |
+
+### A created wizard
+
+"Ines" is the created wizard at the end of `wizard-creation.md`, section 12, with her
+four starting lines. These are cases 71 to 76 of that spec.
+
+| # | Start | Action | Expected |
+|---|---|---|---|
+| 75 | a game with Ines | gain a Skill; a Character; write an Encounter in a new Relationship | `skill_4`; `character_5`; `encounter_3` in `relationship_3` |
+| 76 | a game with Ines, and one with the ready-made wizard | roll both with seed 1 | the same dice: creation drew nothing |
+| 77 | a game with Ines, before the first roll | read the history | the four starting lines, with 0 for `turn`, `prompt` and `entry`, each an int |
+| 78 | a game with Ines, on a pack with a limit of 2 and two prompt entries without steps | answer both | the game ends after the second, not sooner; the count is 2; the summary holds 6 lines: four with turn 0, then turns 1 and 2 |
+| 79 | case 78, but `encounter_1` is lost in play | read the summary | its line is still first |
+| 80 | the ready-made wizard, on the same pack as case 78 | the same | 2 lines, turns 1 and 2; none of its own entries |
+
+### Saving and opening
+
+Cases 1 to 28 of `save-and-resume.md`, section 12, test these rules too: a game saved
+and opened at every kind of request, between two actions, and after every action of
+a whole game.
 
 ## 14. Where each rule is covered
 
@@ -529,7 +570,7 @@ out with Godot 4.8 stable:
 | a fixed seed moves as expected; stop at 1; next entry; pass forward | 1 to 16, 21, 25 |
 | past the last prompt carries on from 1; ends after 12 with a summary; both are pack settings | 7 to 9, 12, 20, 25 to 29, 69 |
 | every entry of prompts 1 to 8 can be resolved headless | 8, 9, 10 |
-| everything written, in order, at the end; start over | 69 to 74 |
+| everything written, in order, at the end; start another | 69 to 74 |
 
 ## 15. Open questions
 
@@ -543,6 +584,6 @@ Each has a default, used above, so building can go on.
 6. **What "if this completes a Project" looks at.** Default: every step so far in the same visit. In prompts 1 to 8 this is the same as the step just before.
 7. **Does a moved or regained entry count as the prompt's entry?** Default: no. The player writes a new sentence.
 8. **When a Character can be declared dead of age.** Default: only between prompts, so it cannot change a question that is open.
-9. **Is the history only entries?** Default: yes, the sentences written in play. The names the player gave to traits, Projects and Relationships are in the final record.
-10. **Starting over before the end.** Default: only once the game is over. The interface may still discard a game and make a new one.
-11. **Undo.** Default: none. An accepted answer stands.
+9. **Is the history only entries?** Default: yes, the sentences written in play and the starting entries of a created wizard. The names the player gave to traits, Projects and Relationships are in the final record.
+10. **Another game before the end.** Default: not from inside a game. Another game can be started from the start screen, which sets the old one aside.
+11. **Undo.** Default: none. An accepted answer stands. Closing the program and opening it again undoes nothing.

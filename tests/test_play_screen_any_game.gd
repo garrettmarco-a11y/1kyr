@@ -119,7 +119,8 @@ func test_case_89_the_starting_entries_begin_the_list() -> String:
 	p.has_line("TopBar", "Answered: 1 of 1")
 	p.eq("name at the end", _after(p, "Name", 1), ["Ines Marlow"])
 
-	p.press("StartOverButton")
+	for button: String in ["StartOverButton", "ReadyMadeButton", "PutAsideButton"]:
+		p.press(button)
 	p.check("after starting over")
 	p.eq("the ready-made wizard has no name", "Name" in p.lines("RecordSheet"), false)
 	p.has_line("PromptArea", Shared.ritual_wizard()["concept"])

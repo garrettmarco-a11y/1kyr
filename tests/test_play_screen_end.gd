@@ -87,9 +87,15 @@ func test_case_33_a_roll_that_ends_the_game() -> String:
 			+ " You had nothing left that could pay it, so your wizard died.")
 	p.eq("list", p.lines("HistoryList"), ["The game ended before you wrote anything."])
 	p.eq("focus", p.focus(), p.node("HistoryList"))
-	p.press("StartOverButton")
+	_start_over(p)
 	p.check("after starting over")
 	return p.finish()
+
+
+## Another game with the ready-made wizard after the end.
+func _start_over(p: Shared.Play) -> void:
+	for button: String in ["StartOverButton", "ReadyMadeButton", "PutAsideButton"]:
+		p.press(button)
 
 
 func test_case_34_a_choice_nothing_can_pay() -> String:
@@ -140,9 +146,18 @@ func test_case_36_and_37_starting_over() -> String:
 	p.key(KEY_SPACE)
 	p.eq("state", p.screen.game.state(), "game_over")
 
-	var generator := p.rng.state
+	var generator := [p.rng.seed, p.rng.state]
 	p.press("StartOverButton")
-	p.eq("the generator is not seeded again", p.rng.state, generator)
+	p.eq("ContinueButton is first", p.focus(), p.node("ContinueButton"))
+	p.eq("above the other", p.node("ContinueButton").get_index() < p.node("ReadyMadeButton").get_index(),
+			true)
+	for node_name: String in ["TopBar", "RecordSheet", "EndArea"]:
+		p.eq(node_name, p.node(node_name), null)
+	p.eq("game", p.screen.game, null)
+	p.eq("the generator is not seeded again", [p.rng.seed, p.rng.state], generator)
+	p.press("ReadyMadeButton")
+	p.press("PutAsideButton")
+	p.eq("nor by a new game", [p.rng.seed, p.rng.state], generator)
 	p.eq("it is the same one", p.screen.rng, p.rng)
 	p.eq("screen", p.everything(), shown)
 	p.eq("focus", p.focus(), p.node("RollButton"))
@@ -164,7 +179,7 @@ func test_starting_over_scrolls_to_the_top() -> String:
 	await p.frame()
 	p.node("RecordSheet").scroll_vertical = 200
 	p.eq("scrolled", p.node("RecordSheet").scroll_vertical, 200)
-	p.press("StartOverButton")
+	_start_over(p)
 	await p.frame()
 	await p.frame()
 	for area: String in ["RecordSheet", "PromptArea", "RequestArea"]:

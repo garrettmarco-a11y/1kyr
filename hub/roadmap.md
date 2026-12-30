@@ -110,9 +110,78 @@ suggested ideas, the other 59 prompts, endings, sound, final art, and any TYOV
 pack. No balance changes either: the numbers in `scripts/sim/balance.gd` and the
 Stage 1 pack settings stay as they are.
 
+## Stage 3: The line continues
+
+**Goal:** When your wizard dies, play on as their Heir, with less than they had.
+This proves that losing a wizard feels like a turn in the story, and that a
+smaller inheritance makes the next choices harder.
+
+This stage starts once every acceptance line of Stage 2 is covered in the ledger.
+
+Order of work:
+
+1. Specs first: a new one for heirs and succession, then the changes it makes to the turn, traits and costs, Projects and Relationships, the prompt pack format, the play screen, and saving.
+2. Succession rules, with no interface, covered by headless tests. The counts and any wording from the draft are data in `assets/packs/ritual/`, as they are for creation.
+3. Saving and resuming in the middle of a succession.
+4. The interface: the succession screens, the line of wizards on the record sheet, and the summary.
+5. The practice pack described below.
+
+When a wizard dies with a living Heir, in this order:
+
+1. **The Heir becomes the wizard.** They leave the list of Characters. Resources, the other Characters, completed Projects and the Archive pass to them unchanged.
+2. **Skills:** all are lost. The player creates three new ones, each Mundane or Magical.
+3. **Relationships:** all are lost, with nothing saved to the Archive. The player writes two Encounters: one involving the previous wizard, then one with a Resource or another Character. They can go in the same Relationship or in two.
+4. **Projects:** the player keeps one active Project. The others are lost, with nothing saved to the Archive. The player then writes one new Experiment. If it completes a Project, step 5 is skipped.
+5. **The price:** if the previous wizard held more than one Tradition when they died, the player loses one of them. Otherwise the line loses one slot for good.
+6. **A new Heir:** the player names a living Magical Character, or creates one.
+
+Proposed rules. The documents did not settle these, so Claude suggested them on
+2026-12-30. They stand once the owner merges this section, until the owner
+changes them. Two more, on new Heirs and on the last slots, are in
+`hub/decisions.md`.
+
+- **No living Heir:** the game ends, as now. Another Magical Character cannot step in at the moment of death.
+- **Name:** the new wizard keeps the name they had as a Character. Nothing else is asked about them. A wizard without a name, such as the ready-made one, is shown as "the first wizard".
+- **The dead wizard** is listed in the line of wizards, not among the Characters, so no prompt can kill or use them.
+- **Traditions** pass on as they are: a checked one stays checked.
+- **Which Traditions count in step 5:** every one held, checked or not.
+- **Lost work can come back:** an Experiment lost in a succession counts as lost like any other, so a later prompt can let the heir regain it.
+- **No Project to keep:** if none is active, step 4 only asks for the new Experiment, in a new Project.
+- **Too few slots:** if step 4 or 5 leaves more Projects and Relationships than slots, the player gives one up in the usual way. The last Relationship is not offered.
+- **The prompt that killed the wizard** counts as answered. The succession's sentences are its entry, so no closing entry is asked for.
+- **Conditions in a prompt**, such as "if this completes a Project", ignore what happened during the succession.
+- **Dice and prompts:** the marker stays where it is, used prompts stay used, and the count carries on. The limit of 12 prompts is for the whole line, not for each wizard.
+- **Games begun before this stage** can still be opened and played. In them a death ends the game, as it did when they began.
+- **Practice pack:** prompts 1 to 8 never say "you die", so in a game of 12 prompts an heir may never be needed. A small pack with made-up text, kept apart from the real one and opened with a launch option, kills the wizard within the first few prompts so that the owner can try succession. It has its own save file and never touches the real one.
+
+Acceptance (each line is something a test or a person can check):
+
+- A wizard who cannot pay a cost, with a living Heir, is succeeded. The rest of that prompt entry is skipped and the next action is a roll.
+- A pack can say "you die" as a step. The succession happens at that point, and the new wizard carries out the steps after it.
+- With no living Heir, either death ends the game. Losing the last Relationship outside a succession still ends it, Heir or not.
+- After a succession the record is exactly as the six steps say: three unchecked Skills, two new Encounters, at most one old Project, one new Experiment, and the same Resources, Characters and Archive.
+- Losing every Relationship during a succession does not end the game.
+- A wizard with two Traditions costs the line one of them and no slot. A wizard with one or none costs it a slot and no Tradition. An Experiment that completes a Project costs it neither.
+- A lost slot stays lost for every later wizard, and the record sheet shows how many the line has.
+- A line with two slots that must lose another ends, and the summary says why.
+- A headless test plays one line through at least three wizards.
+- Every cost in prompts 1 to 8 that can kill a wizard leads to a complete succession in a headless test.
+- Changing how many Skills an heir creates means changing only the pack.
+- For every question a succession can ask, a test saves there, loads into a new game, and finds the same question, options, record and line. With the same answers, that game ends exactly like one that was never closed.
+- A save made in Stage 2 still opens and plays to its end.
+- The player always sees who died, how, who they are now, and which step of the succession they are on.
+- The record sheet lists every wizard of the line in order. The summary shows everything the player wrote, grouped by the wizard who lived it.
+- The owner can open the practice pack, lose a wizard, answer every question as the heir, close the window part-way, and carry on.
+
+Out of scope for this stage: lasting effects (they come with the prompts that
+cause them, in Stage 4), new ways to change the Heir during play, prompts 9 to
+67, endings, export,
+longer journal writing, sound, final art, and any TYOV pack. No balance changes
+either: the numbers in `scripts/sim/balance.gd` and the Stage 1 pack settings
+stay as they are.
+
 ## Later stages
 
-- Stage 3: The line continues (heirs, succession, lasting effects)
-- Stage 4: The full ritual (prompts 9 to 67 and the nine endings)
+- Stage 4: The full ritual (prompts 9 to 67, the lasting effects they cause, and the nine endings)
 - Stage 5: The journal (longer writing, export, presentation)
 - Stage 6: Rule packs (load a second game, tested with a made-up pack)

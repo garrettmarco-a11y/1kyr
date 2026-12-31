@@ -10,6 +10,10 @@ extends VBoxContainer
 ## which one was chosen, after the old one has been put aside, or after the save rules
 ## were told to try that again at each save.
 ##
+## In the practice game PracticeLine says so on the start screen and first in both
+## questions (section 26.1). The caller knows it from the launch option, so the line is
+## there whatever is wrong with the pack.
+##
 ## When any button, or Esc, finds that the saved game is not the one that was seen,
 ## nothing is done but showing the start screen as it is now, with ChangedLine.
 
@@ -28,6 +32,7 @@ const _START_BUTTONS := {"ready_made": "ReadyMadeButton", "new_wizard": "NewWiza
 var _saves: SaveFiles
 var _save_folder: String
 var _pack_folder: String
+var _is_practice: bool
 
 var _seen := {}  # what SaveFiles.look() returned when the start screen was last shown
 var _pack := {}
@@ -35,10 +40,11 @@ var _is_asking := false  # one of the two questions is shown
 var _chosen := Signal()  # of the new game that was asked for last
 
 
-func _init(saves: SaveFiles, save_folder: String, pack_folder: String) -> void:
+func _init(saves: SaveFiles, save_folder: String, pack_folder: String, is_practice: bool) -> void:
 	_saves = saves
 	_save_folder = save_folder
 	_pack_folder = pack_folder
+	_is_practice = is_practice
 	custom_minimum_size.x = COLUMN_WIDTH
 	size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -133,6 +139,7 @@ func _show(now: Dictionary, has_changed: bool) -> void:
 	var buttons: Array[Control] = []
 	if errors.is_empty():
 		_add(self, "StartHeading", UiParts.heading(_pack["name"]))
+	_add_practice_line(self)
 	if has_changed:
 		_add(self, "ChangedLine", UiParts.line(StartWording.CHANGED))
 	match _seen["result"]:
@@ -190,6 +197,7 @@ func _show_question(node_name: String, title: String, lines: Dictionary,
 	UiParts.clear(self)
 	var question := UiParts.column()
 	_add(self, node_name, question)
+	_add_practice_line(question)
 	_add(question, "QuestionTitle", UiParts.heading(title))
 	for line_name: String in lines:
 		_add(question, line_name, UiParts.line(lines[line_name]))
@@ -200,6 +208,14 @@ func _show_question(node_name: String, title: String, lines: Dictionary,
 	UiParts.link_arrows(buttons)
 	UiParts.link_tab(buttons)
 	buttons[0].grab_focus()
+
+
+## Only in the practice game.
+func _add_practice_line(parent: Control) -> void:
+	if _is_practice:
+		var line := UiParts.line(StartWording.PRACTICE_LINE)
+		line.focus_mode = Control.FOCUS_NONE
+		_add(parent, "PracticeLine", line)
 
 
 ## Returns the list, which takes the height that is left and scrolls.

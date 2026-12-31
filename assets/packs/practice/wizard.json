@@ -1,0 +1,54 @@
+{
+  "concept": "a practice wizard, made up for trying succession. They keep a lighthouse a long way from any sea, and they die on the second roll.",
+  "characters": [
+    {"id": "tam", "name": "Tam", "description": "a neighbour", "type": "mundane", "disposition": "friendly"},
+    {"id": "odile", "name": "Odile", "description": "an inspector of lighthouses", "type": "mundane", "disposition": "neutral"},
+    {"id": "bram", "name": "Bram", "description": "a pupil", "type": "magical", "disposition": "friendly", "is_heir": true}
+  ],
+  "skills": [
+    {"id": "trim_a_wick", "name": "Trim a Wick", "type": "mundane"},
+    {"id": "fill_in_forms", "name": "Fill In Forms", "type": "mundane"},
+    {"id": "call_a_fog", "name": "Call a Fog", "type": "magical"}
+  ],
+  "resources": [
+    {"id": "lamp_room", "name": "The Lamp Room", "type": "mundane", "stationary": true},
+    {"id": "good_oil", "name": "A Tin of Good Oil", "type": "mundane"},
+    {"id": "patient_lens", "name": "A Lens That Remembers Ships", "type": "magical"}
+  ],
+  "traditions": [
+    {"id": "lamp_lore", "name": "Lamp Lore", "linked_id": "patient_lens"},
+    {"id": "fog_speech", "name": "Fog Speech", "linked_id": "call_a_fog"}
+  ],
+  "relationships": [
+    {
+      "id": "the_village",
+      "name": "The Village",
+      "entries": [
+        {"id": "tam_brings_bread", "text": "Tam brings bread and asks what the lamp is for; I say it is for the bread."}
+      ]
+    },
+    {
+      "id": "the_lighthouse_board",
+      "name": "The Lighthouse Board",
+      "entries": [
+        {"id": "odile_counts_the_stairs", "text": "Odile counts the stairs twice; I do not mention the extra one."}
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "guide_a_ship_inland",
+      "name": "Guide a Ship Inland",
+      "entries": [
+        {"id": "a_mast_in_the_wheat", "text": "I turn the lens toward the fields; for one minute there is a mast in the wheat."}
+      ]
+    },
+    {
+      "id": "teach_the_fog_manners",
+      "name": "Teach the Fog Manners",
+      "entries": [
+        {"id": "the_fog_wipes_its_feet", "text": "Bram and I call the fog indoors; it leaves wet prints and wipes its feet."}
+      ]
+    }
+  ]
+}

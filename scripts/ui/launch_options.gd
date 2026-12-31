@@ -5,14 +5,17 @@ extends RefCounted
 ## answer out. No file is opened, no folder is made, and Godot is not asked for its
 ## lists here: the caller passes them in.
 ##
-## Nothing uses this script yet. Until the scene does, the path of the Ritual pack and
-## that of the owner's save folder also stand in play_screen.gd, which is still what the
-## program goes by. The order that adds the practice pack moves them here.
+## play_screen.gd goes by it. The option, the folders of the packs, the names of the save
+## folders and the owner's data folder are written here and in no other script.
 
 const PRACTICE := "--practice"
 
 const REAL_PACK := "res://assets/packs/ritual"
 const PRACTICE_PACK := "res://assets/packs/practice"
+
+## Where the program keeps the owner's save folders. Only the program: a test gives a
+## data folder of its own.
+const OWNERS_DATA := "user://"
 
 ## Side by side in the data folder.
 const REAL_SAVES := "saves"

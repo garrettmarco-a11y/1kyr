@@ -73,8 +73,10 @@ func test_case_31_and_32_the_end() -> String:
 	return p.finish()
 
 
+## Nor with an Heir, as cases 33 and 34 say.
 func _without_traits() -> Dictionary:
 	var wizard := Shared.ritual_wizard()
+	wizard["characters"][2]["is_heir"] = false
 	for list: String in ["skills", "resources", "traditions"]:
 		wizard[list] = []
 	return wizard

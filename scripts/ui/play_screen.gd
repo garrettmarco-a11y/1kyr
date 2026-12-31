@@ -433,7 +433,8 @@ func _show_all() -> void:
 			{"PromptNumber": "Prompt %d" % game.marker(), "AnsweredCount": answered})
 
 	var record: Dictionary = game.summary()["record"] if is_over else game.record()
-	_record_sheet.show_record(record, game.wizard(), game.limits(), is_over)
+	_record_sheet.show_record(record, game.wizard(), game.limits(), is_over, game.line(),
+			_has_succession())
 
 	_show_end_part(null)
 	_playing.visible = not is_over
@@ -448,7 +449,8 @@ func _show_all() -> void:
 func _show_end() -> void:
 	_can_go_back = Callable()
 	_request_area.clear()
-	var end := EndArea.new(game.summary(), _pack["prompt_limit"])
+	var end := EndArea.new(game.summary(), game.limits(), _pack["prompt_limit"],
+			_has_succession())
 	end.name = "EndArea"
 	end.start_over_pressed.connect(_on_start_over)
 	_show_end_part(end)
@@ -555,6 +557,11 @@ func _show_refusal(error: String) -> void:
 	if game.state() != Game.GAME_OVER:
 		_request_area.show_error(Wording.refusal_line(error, kind, game.limits()))
 	_scroll_later()
+
+
+## Whether the game has succession data. Read from its pack until the rules say so.
+func _has_succession() -> bool:
+	return _pack.get("succession") != null
 
 
 ## The current prompt entry as written in the pack.

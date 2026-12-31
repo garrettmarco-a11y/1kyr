@@ -183,6 +183,24 @@ func test_case_88_what_the_start_screen_says() -> String:
 	return problems + p.finish() + m.finish()
 
 
+## The name is that of the last wizard of the line. The rules cannot make a second one
+## yet, so the line is written by hand.
+func test_case_88_the_last_wizard_of_the_line() -> String:
+	var problems := ""
+	for wizard: Dictionary in [{}, CreationData.WIZARD]:
+		var p := Filed.new(Reload.ritual(), 1, wizard)
+		var data := p.data()
+		data["game"]["count"] = 7
+		data["game"]["line"].append({"name": "Wren", "character_id": "wren", "death": {}})
+		var expected := {"kind": "game", "position": 0, "positions": 0, "name": "Wren", "count": 7,
+				"limit": 12}
+		problems += _about("two wizards", data, expected)
+		data["game"]["state"] = "game_over"
+		problems += _about("two wizards, finished", data, expected.merged({"kind": "finished"}, true))
+		problems += p.finish()
+	return problems
+
+
 # --- The names of the fields ---
 
 

@@ -553,6 +553,31 @@ func test_every_new_field_and_word() -> String:
 	return c.text()
 
 
+## The event of play-screen.md, section 21.
+func test_the_event_succession_over() -> String:
+	var c := Files.Check.new()
+	var over := {"event": "succession_over", "price": "slot", "steps_left": false}
+	for list: String in ["visit_events", "last_events"]:
+		var with := func(event: Dictionary) -> Callable:
+			return func(d: Dictionary) -> void: d["screen"][list].append(event)
+		var good := {}
+		for price: String in ["tradition", "slot", "none"]:
+			for left: bool in [true, false]:
+				good["%s, %s, %s" % [list, price, left]] = with.call(
+						over.merged({"price": price, "steps_left": left}, true))
+		_judge(c, _after(), good, "ready")
+		var bad := {}
+		for wrong: Array in [["price", "asleep"], ["price", ""], ["price", null], ["price", 1],
+				["steps_left", 0], ["steps_left", "true"], ["steps_left", null], ["slots", 4]]:
+			bad["%s, %s" % [list, wrong]] = with.call(over.merged({wrong[0]: wrong[1]}, true))
+		for field: String in over:
+			var less := over.duplicate()
+			less.erase(field)
+			bad["%s without %s" % [list, field]] = with.call(less)
+		_judge(c, _after(), bad, "damaged")
+	return c.text()
+
+
 ## The same as in test_save_check_rules.gd: whatever still fits, after any one value was
 ## changed, gives a game that holds exactly that state, and nothing stops at an error.
 func test_whatever_fits_can_be_restored() -> String:

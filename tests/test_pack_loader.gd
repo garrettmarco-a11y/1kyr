@@ -72,6 +72,7 @@ const EXAMPLE_STEPS: Array[String] = [
 	'{"kind": "choice", "pick": 2, "options": [[{"kind": "check_skill"}], [{"kind": "lose_resource"}]]}',
 	'{"kind": "optional", "steps": [{"kind": "regain_entry", "entry_kind": "experiment"}]}',
 	'{"kind": "condition", "when": "project_completed", "steps": [{"kind": "gain_tradition"}]}',
+	'{"kind": "die"}',
 ]
 
 

@@ -738,11 +738,15 @@ succession data. S opens on the screen of play (`start_with` `"ready_made"`), an
 or in the middle of a line, is made with the rules, saved in the case's folder, and opened
 with `ContinueButton`. Every answer is given with the controls.
 
-**After every action of every case:** `SuccessionArea` is shown exactly while the open
-request has the `step_kind` `succession`, and `RollArea` exactly when `SuccessionArea` and
-`EndArea` are not; the `answer` values of the buttons, `new` included as `SendButton`,
-equal the request's options, in order; and the focus is in `RequestArea`, on the control
-that 23.5 names.
+**In every case of this group,** each time the screen of play or the end opens, and after
+each roll and each accepted answer there:
+
+- `SuccessionArea` is shown exactly while the open request has the `step_kind` `succession`, and `RollArea` exactly when neither `SuccessionArea` nor `EndArea` is.
+- While a request is open, the `answer` values of the buttons, `new` included as `SendButton`, equal the request's options, in order.
+- **Until the game is over** the focus is in `RequestArea`: on `RollButton` in `ready_to_roll`, otherwise on the first control of the open request (section 11; in a succession 23.5). **At the end** it is on `HistoryList`, in `EndArea`.
+
+This is not checked on the start screen, nor while the question of section 8 waits for its
+confirmation, because no answer has been given then.
 
 | # | Start | Do | Expected |
 |---|---|---|---|
@@ -759,7 +763,7 @@ that 23.5 names.
 | 104 | S: `die`; R(1), a completed Project | go to step 4 | no question about keeping; "Write one sentence: an Experiment"; then no option buttons, and `NameBox` has the focus |
 | 105 | S: `die`; R(1), P(2), T checked | keep the Project, place the Experiment in it; "Uncheck nothing"; again with "Uncheck: ..." | `StepLine` reads step 4; "... is complete. You may uncheck one Magical Skill or Tradition."; afterwards "The new Experiment completed a Project, so the line loses neither a Tradition nor a slot." and then the line that it is over. "5 slots" on the sheet, no `SlotsBeganLine` |
 | 106 | S: `die`; 3 slots, R(1), P(1) | Spread; give up a Relationship and save its entry; give up a Project and save nothing | in step 4 "The line has 3 slots, and 4 Projects and Relationships. Give one up." with four buttons; the usual question about saving; then "The line loses a slot for good. It has 2 slots now.", `StepLine` "Succession, step 5 of 5: The price", "The line has 2 slots, and 3 Projects and Relationships. Give one up.", "Your last Relationship stays." and only the two Projects. No button says "THIS ENDS THE GAME", and no `EndGameButton` appears |
-| 107 | S: `die`; 2 slots, R(1), P(1), two T | Spread, to the give-ups | "The line has 2 slots, and 4 ...", then "The line has 2 slots, and 3 ..." with "Your last Relationship stays." |
+| 107 | S: `die`; 2 slots, R(1), P(1), two T | Spread, to the first give-up; give up one of the two new Relationships, not the first option, and save nothing; look; give up a Project and save nothing | first "The line has 2 slots, and 4 ...", with four buttons and no line about the last Relationship; then "The line has 2 slots, and 3 ...", with "Your last Relationship stays." and only the two Projects; then "The first wizard held 2 Traditions. Lose which?" |
 | 108 | S: `die`; 4 slots, R(1), P(1), a full Archive | Spread; give one up and save its entry | the question of `drop_archived`, the entry to be saved under it, four entries and "Keep the Archive as it is, and save nothing" |
 | 109 | S: `die`; two T, one of them checked | usual answers to step 5; lose the checked one | "The first wizard held 2 Traditions. Lose which?"; "Lose: ... (Magical)" and "Lose: ... (Magical, checked)"; then "... is lost." and no line about a slot |
 | 110 | S: `die`, `create_character` Magical, `die` | usual answers; "Orla", neutral, `HeirBox` ticked; usual answers | at the Character `HeirNote` reads "You have no Heir. If you die without one, the line ends." Then `WhoLine` "Wren has died.", `NowLine` "You are now Orla."; `HappenedLines` "Orla is created.", "Orla takes over and is no longer a Character. You have no Heir now. If you die without one, the line ends.", "Every Skill of Wren is lost."; `SuccessionText` again; row 3 "Now". Afterwards three `WizardRow`s, and the count is 1 |
@@ -825,7 +829,7 @@ there can be refused with the controls.
 
 | # | Start | Do | Expected |
 |---|---|---|---|
-| 137 | practice cases 18, 19, 21, 32 and 33, at both sizes | wait two frames, measure; Tab round; in case 21 every key of section 11 | `PracticeLine` is whole, right under `StartHeading` or first, and never has the focus; the Tab order is that of 17.5. `UnknownOption` is whole and inside the window; there is no focus, and no key does anything |
+| 137 | the first screen of practice cases 18, 19, 21 and 33, and the question of practice case 32, each at both sizes | wait two frames, measure; Tab round; in practice case 21 every key of section 11 | Practice case 18: no `PracticeLine` and no `UnknownOption`; the Tab order is that of 17.5. Practice cases 19, 32 and 33: `PracticeLine` is whole, right under `StartHeading` in 19 and first in 32 and 33, and never has the focus; the Tab order is that of 17.5. Practice case 21: `UnknownOption` is whole and inside the window; there is no focus, and no key does anything |
 | 138 | the practice pack, opened with `--practice`, seed 1, the usual answers of `practice-pack.md`, section 10, given with the controls | play to the end | both successions, with "Bram" and "Ona" in `NowLine`; the first ends with a lost Tradition, the second with "The line loses a slot for good. It has 4 slots now."; `HistoryList` has three `WriterHeading`s. `TopBar` shows the practice name throughout |
 
 | Stage 2 acceptance in `hub/roadmap.md`, on the screen | Cases |

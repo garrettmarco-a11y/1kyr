@@ -259,11 +259,13 @@ static func _fits_through_bytes(c: Files.Check, what: String, data: Dictionary) 
 	c.same(what, through_bytes(data), data)
 
 
-## The real pack and wizard, with one prompt that has these entries.
+## The real pack and wizard, with one prompt that has these entries. Without succession
+## data, so that a death ends the game although Wren is the Heir.
 static func one_prompt(entries: Array) -> Dictionary:
 	var pack := ritual()
 	pack["prompts"] = [{"number": 1, "entries": entries.map(
 			func(steps: Array) -> Dictionary: return {"text": "Text.", "steps": steps})}]
+	pack["succession"] = null
 	return pack
 
 

@@ -102,7 +102,7 @@ func test_every_button_finds_every_change() -> String:
 			p.press("ReadyMadeButton")
 			p.eq("the line is gone", p.node("ChangedLine"), null)
 			if state == "none":
-				p.check("in the new game")
+				p.check_shown("in the new game")
 			else:
 				p.eq("asked", Start.shown(p), ["StartQuestion"])
 				p.press("GoBackButton")
@@ -123,7 +123,7 @@ func test_the_line_goes_with_continue() -> String:
 	p.press("ContinueButton")
 	p.eq("the line is gone", p.node("ChangedLine"), null)
 	p.eq("the game that is there now", p.screen.game.record(), other.screen.game.record())
-	p.check("in the game")
+	p.check_shown("in the game")
 	return _finish_both(p, other)
 
 

@@ -112,6 +112,43 @@ class Play:
 			eq("focus is in RequestArea " + when,
 					node("RequestArea").is_ancestor_of(focus()), true)
 
+	## The same for a game with or without succession data: the sheet with the line of
+	## wizards, and the three points that hold in every case about a succession. Not while
+	## the question of section 8 waits, nor after a refused answer.
+	func check_shown(when: String) -> void:
+		var game = screen.game
+		var over: bool = game.state() == "game_over"
+		var request: Dictionary = game.request()
+		has_line("TopBar", "Prompt %d" % game.marker())
+		var sheet := RecordSheet.new()
+		sheet.show_record(game.record(), game.wizard(), game.limits(), over, game.line(),
+				game.has_succession_data())
+		eq("sheet " + when, lines("RecordSheet"), _lines_of(sheet))
+		sheet.free()
+
+		var in_succession: bool = request.get("step_kind", "") == "succession"
+		eq("RollButton " + when, node("RollButton") != null, game.state() == "ready_to_roll")
+		eq("EndArea " + when, is_shown("EndArea"), over)
+		eq("SuccessionArea " + when, is_shown("SuccessionArea"), in_succession)
+		eq("RollArea " + when, is_shown("RollArea"), not in_succession and not over)
+		if not request.is_empty():
+			eq("answers of %s %s" % [request["kind"], when], shown_answers(), Play.option_ids(request))
+		eq("focus " + when, focus(), first_control())
+
+	func is_shown(area: String) -> bool:
+		return node(area) != null and node(area).is_visible_in_tree()
+
+	## What has the focus when something new has opened, by the state of the rules.
+	func first_control() -> Control:
+		match screen.game.state():
+			"ready_to_roll":
+				return node("RollButton")
+			"game_over":
+				return node("HistoryList")
+		if not options().is_empty():
+			return options()[0]
+		return node("WritingBox") if screen.game.request()["kind"] == "write_entry" else node("NameBox")
+
 	static func option_ids(request: Dictionary) -> Array:
 		return request["options"].map(func(option: Variant) -> Variant:
 			return option.get("id", option.get("number")) if option is Dictionary else option)
@@ -274,10 +311,11 @@ static func ritual_wizard() -> Dictionary:
 
 
 ## A pack of one prompt that wraps. entries holds a list of steps for each entry.
-## It has no creation data, whatever pack was written before it.
+## It has no creation and no succession data, whatever pack was written before it.
 static func one_prompt(entries: Array, wizard: Dictionary = {}, limit: Variant = null) -> String:
-	if FileAccess.file_exists(PACKS.path_join("creation.json")):
-		DirAccess.remove_absolute(PACKS.path_join("creation.json"))
+	for file_name: String in ["creation.json", "succession.json"]:
+		if FileAccess.file_exists(PACKS.path_join(file_name)):
+			DirAccess.remove_absolute(PACKS.path_join(file_name))
 	return write_pack({
 		"pack.json": {"name": "One Prompt", "wraps": true, "prompt_limit": limit},
 		"prompts.json": {"prompts": [{"number": 1, "entries": entries.map(
@@ -369,7 +407,7 @@ func test_case_39_scripts_draw_nothing_and_repeat_nothing() -> String:
 
 func test_case_01_launch() -> String:
 	var p := Play.new()
-	p.check("at the start")
+	p.check_shown("at the start")
 	p.has_line("TopBar", "Thousand Year Ritual")
 	p.has_line("TopBar", "Answered: 0 of 12")
 	p.eq("roll", p.lines("RollArea"), ["No roll yet. You start on prompt 1."])
@@ -417,7 +455,7 @@ func test_case_38_pack_with_mistakes() -> String:
 func test_case_02_first_roll() -> String:
 	var p := Play.new()
 	p.press("RollButton")
-	p.check("after the roll")
+	p.check_shown("after the roll")
 	p.eq("roll", p.lines("RollArea"), ["d10: 8   d6: 1", "Move: +7, forward from prompt 1.",
 			"You land on prompt 8, first entry."])
 	var pack: Dictionary = PackLoader.new().load_pack(RITUAL)["pack"]
@@ -442,7 +480,7 @@ func test_case_03_and_04_the_worked_example() -> String:
 	p.write("Ellis waits by my tram stop with a flower I have already dreamt about.")
 	p.pick("the_office")
 
-	p.check("in turn 2")
+	p.check_shown("in turn 2")
 	p.has_line("TopBar", "Prompt 8")
 	p.has_line("TopBar", "Answered: 1 of 12")
 	p.eq("focus", p.focus(), p.node("RollButton"))
@@ -508,7 +546,7 @@ func test_case_03_and_04_the_worked_example() -> String:
 	p.has_line("TopBar", "Answered: 2 of 12")
 	p.has_line("PromptArea", "Prompt 5, first entry")
 	p.eq("focus", p.focus(), p.node("RollButton"))
-	p.check("after turn 2")
+	p.check_shown("after turn 2")
 
 	# Case 4
 	p.key(KEY_ENTER)
@@ -648,11 +686,11 @@ func test_case_29_died_of_age() -> String:
 	var before: Dictionary = p.screen.game.record()
 	p.pick("none")
 	p.eq("record", p.screen.game.record(), before)
-	p.check("after Nobody")
+	p.check_shown("after Nobody")
 	p.eq("focus", p.focus(), p.node("RollButton"))
 	p.press("AgeButton")
 	p.pick("dana")
-	p.check("after Dana")
+	p.check_shown("after Dana")
 	p.has_line("RecordSheet", "DEAD Dana, a sister - Mundane, friendly, of age")
 	p.has_line("RequestArea", "Dana is dead.")
 	p.eq("focus", p.focus(), p.node("RollButton"))

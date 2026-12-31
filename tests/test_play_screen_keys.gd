@@ -124,7 +124,7 @@ func test_esc_leaves_the_list_of_the_old() -> String:
 	p.eq("from the sheet", p.focus(), p.node("RollButton"))
 	p.eq("record", p.screen.game.record(), record)
 	p.key(KEY_ESCAPE)
-	p.check("after one more Esc")
+	p.check_shown("after one more Esc")
 	return p.finish()
 
 

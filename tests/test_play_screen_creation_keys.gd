@@ -67,7 +67,7 @@ func test_holding_a_key_on_begin_does_not_roll() -> String:
 	for code: Key in [KEY_ENTER, KEY_SPACE]:
 		var p := Creating.at("review")
 		_hold(p, "SendButton", code)
-		p.check("after Begin")
+		p.check_shown("after Begin")
 		p.eq("not rolled", [p.screen.game.state(), p.screen._roll], ["ready_to_roll", {}])
 		p.eq("focus", p.focus(), p.node("RollButton"))
 		# A press of its own does.
@@ -145,7 +145,7 @@ func test_clicks_lead_into_creation_and_out_of_it() -> String:
 	await _keys._resize(p)
 	_keys._click(p.node("SendButton"))
 	await p.frame()
-	p.check("after Begin")
+	p.check_shown("after Begin")
 	p.eq("not rolled", p.screen.game.state(), "ready_to_roll")
 	p.eq("focus", p.focus(), p.node("RollButton"))
 	_keys._outlined(p)

@@ -83,8 +83,11 @@ func test_the_death_says_where_and_when() -> String:
 	return p.finish()
 
 
+## A game without succession data.
 func test_nothing_of_a_succession_is_in_the_state() -> String:
-	var p := Filed.new(Reload.ritual(), 3)
+	var without_data := Reload.ritual()
+	without_data["succession"] = null
+	var p := Filed.new(without_data, 3)
 	p.eq("the pack", p.pack.get("succession", "missing"), null)
 	var turns := 0
 	while p.g.state() != "game_over" and turns < 50:

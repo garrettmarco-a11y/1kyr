@@ -78,7 +78,7 @@ func test_no_script_of_the_interface_reads_balance() -> String:
 func test_created_wizard_before_the_first_roll() -> String:
 	var wizard := _ines()
 	var p := _shown(Shared.RITUAL, wizard, _starting_lines())
-	p.check("at the start")
+	p.check_shown("at the start")
 	p.eq("prompt area", p.lines("PromptArea"), ["Your wizard", "Ines Marlow", wizard["concept"],
 			"Your Characters, Skills, Resources and first entries are on the record sheet."
 			+ " Roll to find your first prompt."])
@@ -90,7 +90,7 @@ func test_created_wizard_before_the_first_roll() -> String:
 			["[ ] Tidal Arithmetic - linked to The Drowned Clerk"])
 	p.eq("Characters", _after(p, "Characters", 5), [
 			"Tomas Reik - Mundane, friendly", "Widow Halloran - Mundane, hostile",
-			"Pim - Magical, neutral, Heir", "The Drowned Clerk - Magical, hostile", "Archive"])
+			"Pim - Magical, neutral, Heir", "The Drowned Clerk - Magical, hostile", "Heir: Pim"])
 	p.has_line("TopBar", "Answered: 0 of 12")
 	p.eq("focus", p.focus(), p.node("RollButton"))
 	return p.finish()
@@ -253,7 +253,7 @@ func _shown_again(p: Shared.Play) -> Shared.Play:
 			Saved.through_json(p.screen.game.to_data()))
 	q.screen.show_game(again, pack, data)
 	q.eq("game", q.screen.game, again)
-	q.check("when shown again")
+	q.check_shown("when shown again")
 	q.eq("all of the screen", q.everything(), p.everything())
 	if again.state() == "ready_to_roll":
 		q.eq("focus", q.focus(), q.node("RollButton"))
@@ -305,7 +305,7 @@ func test_showing_a_game_closes_what_was_open() -> String:
 	p.press("AgeButton")
 	var pack: Dictionary = p.screen._pack
 	p.screen.show_game(Game.new(pack, p.rng, _ines()), pack)
-	p.check("after the list")
+	p.check_shown("after the list")
 	p.key(KEY_ESCAPE)
 	p.eq("request area", p.lines("RequestArea").slice(0, 2), ["Roll", "Someone has died of age"])
 	p.has_line("PromptArea", "Ines Marlow")

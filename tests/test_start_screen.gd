@@ -29,7 +29,8 @@ static func start(disk: Shared.Folder = null, folder: String = RITUAL,
 ## A copy of the real pack. A file given as null is left out.
 static func ritual_copy(changes: Dictionary = {}) -> String:
 	var contents := {}
-	for file_name: String in ["pack.json", "prompts.json", "wizard.json", "creation.json"]:
+	for file_name: String in ["pack.json", "prompts.json", "wizard.json", "creation.json",
+			"succession.json"]:
 		contents[file_name] = JSON.parse_string(
 				FileAccess.get_file_as_string(RITUAL.path_join(file_name)))
 	contents.merge(changes, true)
@@ -121,7 +122,7 @@ func test_case_41_the_ready_made_wizard() -> String:
 	p.press("ReadyMadeButton")
 	p.eq("no question", p.node("StartQuestion"), null)
 	p.eq("no start screen", p.node("StartScreen"), null)
-	p.check("before the first roll")
+	p.check_shown("before the first roll")
 	p.eq("roll", p.lines("RollArea"), ["No roll yet. You start on prompt 1."])
 	p.eq("focus", p.focus(), p.node("RollButton"))
 	p.eq("SaveNote", text_of(p, "SaveNote"), StartWording.SAVE_NOTE)
@@ -150,7 +151,7 @@ func test_case_42_the_line_under_continue_in_creation() -> String:
 				+ " and you can no longer go on with it from here.")
 		p.press("PutAsideButton")
 		p.eq("kept", p.disk.files().get("old-game-1.sav"), before["game.sav"])
-		p.check("in the new game")
+		p.check_shown("in the new game")
 		var problem := p.finish()
 		if problem != "":
 			return "%s: %s" % [row[0], problem]
@@ -187,7 +188,7 @@ func test_case_43_a_pack_without_creation() -> String:
 	p.eq("screen", shown(p), ["StartHeading", "ReadyMadeButton"])
 	p.eq("focus", p.focus(), p.node("ReadyMadeButton"))
 	p.press("ReadyMadeButton")
-	p.check("in the game")
+	p.check_shown("in the game")
 	return p.finish()
 
 
@@ -293,7 +294,7 @@ func test_case_46_another_game_in_place_of_a_bad_file() -> String:
 				"The file that cannot be opened will be put aside.")
 		p.eq("nothing is moved yet", p.disk.files(), {"game.sav": old})
 		p.press("PutAsideButton")
-		p.check("in the new game")
+		p.check_shown("in the new game")
 		p.eq("old file", p.disk.files().get("old-game-1.sav"), old)
 		p.press("RollButton")
 		var before := p.everything()
@@ -333,7 +334,7 @@ func test_case_48_putting_the_old_game_aside() -> String:
 	p.eq("files", p.disk.files().keys(), ["game.sav", "old-game-1.sav"])
 	p.eq("old game", p.disk.files()["old-game-1.sav"], old)
 	p.eq("focus", p.focus(), p.node("RollButton"))
-	p.check("in the new game")
+	p.check_shown("in the new game")
 	p.eq("error", p.screen.save_error, "")
 	p = p.reopen()
 	p.eq("new game", text_of(p, "ContinueLine"), "The ready-made wizard. Prompts answered: 0 of 12.")

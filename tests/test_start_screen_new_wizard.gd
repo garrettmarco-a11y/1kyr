@@ -88,7 +88,7 @@ func test_going_back_and_choosing_the_other() -> String:
 			if last == "NewWizardButton":
 				_is_first_question(p, "after " + back)
 			else:
-				p.check("after " + back)
+				p.check_shown("after " + back)
 				p.eq("creation", p.screen.creation, null)
 			p.eq("phase", Creating.saved(p)["phase"],
 					"creation" if last == "NewWizardButton" else "game")

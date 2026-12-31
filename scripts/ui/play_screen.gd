@@ -6,6 +6,14 @@ extends Control
 ## was accepted, and then reads everything again. Creation is saved here in the same
 ## way. No rule is decided. hub/specs/play-screen.md; saving is in save-and-resume.md.
 ##
+## While the open request belongs to a succession (section 23), the left column holds
+## SuccessionArea in place of RollArea, and RequestArea gets most of the height. Which
+## of the two is there follows from the open request alone, each time the game is shown,
+## so an answer, "Continue" and show_game() all come to the same. SuccessionArea is in
+## the tree only then. PromptArea goes to its top when a succession begins and when it is
+## over, and is left alone in between. Whether a game has succession data at all is asked
+## of the rules, and the words are those of SuccessionWording.
+##
 ## Every screen but the start screen stands in one frame: TopBar, under it SaveLine
 ## while the last save has failed, and below them the screen itself. To put another
 ## screen there, as _open_creation() does:
@@ -55,6 +63,9 @@ const SMALLEST_WINDOW := Vector2i(1024, 600)
 const MARGIN := 10
 const PROMPT_SHARE := 45
 const REQUEST_SHARE := 55
+## The same two while a succession asks its questions.
+const SUCCESSION_PROMPT_SHARE := 20
+const SUCCESSION_REQUEST_SHARE := 100 - SUCCESSION_PROMPT_SHARE
 const BACKGROUND := Color(0.22, 0.22, 0.25)
 
 const NO_ROLL := "No roll yet. You start on prompt 1."
@@ -109,7 +120,13 @@ var _pack_name := UiParts.line("")
 var _places := HBoxContainer.new()
 var _left := VBoxContainer.new()
 var _playing := VBoxContainer.new()
+## At the top of _playing during a succession, and otherwise null.
+var _succession_area: SuccessionArea = null
+## True from a question of a succession being shown until it has been scrolled to.
+var _question_is_new := false
 var _roll_area := VBoxContainer.new()
+## Under RollArea. SuccessionArea has a border of its own.
+var _roll_line := HSeparator.new()
 var _prompt_area := PromptArea.new()
 var _request_area := RequestArea.new()
 var _record_sheet := RecordSheet.new()
@@ -225,12 +242,11 @@ func _build_play() -> void:
 	_roll_area.add_theme_constant_override("separation", 0)
 	_prompt_area.name = "PromptArea"
 	_prompt_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_prompt_area.size_flags_stretch_ratio = PROMPT_SHARE
 	_request_area.name = "RequestArea"
 	_request_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_request_area.size_flags_stretch_ratio = REQUEST_SHARE
+	_share_height(PROMPT_SHARE, REQUEST_SHARE)
 	for part: Control in [
-			_roll_area, HSeparator.new(), _prompt_area, HSeparator.new(), _request_area]:
+			_roll_area, _roll_line, _prompt_area, HSeparator.new(), _request_area]:
 		_playing.add_child(part)
 
 	_request_area.roll_pressed.connect(_on_roll)
@@ -239,6 +255,11 @@ func _build_play() -> void:
 	_request_area.answered.connect(_on_answered)
 	_request_area.went_back.connect(_show_request_area)
 	_request_area.end_confirmed.connect(_send)
+
+
+func _share_height(prompt_share: int, request_share: int) -> void:
+	_prompt_area.size_flags_stretch_ratio = prompt_share
+	_request_area.size_flags_stretch_ratio = request_share
 
 
 # --- The screens ---
@@ -474,10 +495,11 @@ func _show_all() -> void:
 
 	var record: Dictionary = game.summary()["record"] if is_over else game.record()
 	_record_sheet.show_record(record, game.wizard(), game.limits(), is_over, game.line(),
-			_has_succession())
+			game.has_succession_data())
 
 	_show_end_part(null)
 	_playing.visible = not is_over
+	_show_succession()
 	if is_over:
 		_show_end()
 	else:
@@ -490,7 +512,7 @@ func _show_end() -> void:
 	_can_go_back = Callable()
 	_request_area.clear()
 	var end := EndArea.new(game.summary(), game.limits(), _pack["prompt_limit"],
-			_has_succession())
+			game.has_succession_data())
 	end.name = "EndArea"
 	end.start_over_pressed.connect(_on_start_over)
 	_show_end_part(end)
@@ -524,6 +546,31 @@ func _focus_end_part(controls: Array[Control]) -> void:
 	_link_tab(controls + ([_record_sheet] as Array[Control]))
 
 
+## SuccessionArea in place of RollArea while a succession asks, and RollArea otherwise.
+func _show_succession() -> void:
+	var is_on := _is_succession()
+	if is_on != (_succession_area != null):
+		if is_on:
+			_succession_area = SuccessionArea.new()
+			_succession_area.name = "SuccessionArea"
+			_playing.add_child(_succession_area)
+			_playing.move_child(_succession_area, 0)
+			_share_height(SUCCESSION_PROMPT_SHARE, SUCCESSION_REQUEST_SHARE)
+		else:
+			_succession_area.free()
+			_succession_area = null
+			_share_height(PROMPT_SHARE, REQUEST_SHARE)
+		_roll_area.visible = not is_on
+		_roll_line.visible = not is_on
+		_prompt_area.scroll_vertical = 0
+	if is_on:
+		_succession_area.show_succession(game.line(), game.request())
+
+
+func _is_succession() -> bool:
+	return game.request().get("step_kind", "") == "succession"
+
+
 func _show_roll() -> void:
 	UiParts.clear(_roll_area)
 	var lines: Array[String] = [NO_ROLL]
@@ -546,23 +593,41 @@ func _show_prompt() -> void:
 
 func _show_request_area() -> void:
 	_can_go_back = Callable()
-	var record := game.record()
-	var happened := Wording.event_lines(_last_events, record)
+	var happened := _happened()
 	var request := game.request()
 	if request.is_empty():
 		var says_it_saves := _roll.is_empty() and save_error == ""
 		_request_area.show_ready(happened, not game.can_die_of_age().is_empty(),
 				StartWording.SAVE_NOTE if says_it_saves else "")
 		_name_save_note()
+	elif _is_succession():
+		_show_succession_question(happened, request)
 	else:
 		# The closing entry has step 0 and is not written in the pack.
 		var outer := {}
 		if request["step"] > 0:
 			outer = _prompt_entry()["steps"][request["step"] - 1]
 		var limits := game.limits()
+		var has_data := game.has_succession_data()
 		_request_area.show_request(happened, request,
-				Wording.request_words(request, outer, record, limits), limits)
+				Wording.request_words(request, outer, game.record(), limits, has_data), limits, "",
+				has_data)
 	_link_request_area()
+
+
+func _show_succession_question(happened: Array[String], request: Dictionary) -> void:
+	var asked_for: Dictionary = _pack["succession"]
+	var limits := game.limits()
+	_request_area.show_request(happened, request,
+			SuccessionWording.request_words(request, game.record(), limits, game.line(),
+					game.succession(), asked_for),
+			limits, SuccessionWording.opening_text(request, asked_for["text"]), true)
+	_question_is_new = true
+
+
+## What the last action changed, in every game.
+func _happened() -> Array[String]:
+	return SuccessionWording.event_lines(_last_events, game.record(), game.line())
 
 
 func _name_save_note() -> void:
@@ -574,7 +639,7 @@ func _name_save_note() -> void:
 func _show_age_list() -> void:
 	var may_die := game.can_die_of_age()
 	var record := game.record()
-	_request_area.show_age_list(Wording.event_lines(_last_events, record),
+	_request_area.show_age_list(_happened(),
 			record["traits"].filter(func(item: Dictionary) -> bool: return item["id"] in may_die))
 	_can_go_back = _show_request_area
 	_link_request_area()
@@ -597,11 +662,6 @@ func _show_refusal(error: String) -> void:
 	if game.state() != Game.GAME_OVER:
 		_request_area.show_error(Wording.refusal_line(error, kind, game.limits()))
 	_scroll_later()
-
-
-## Whether the game has succession data. Read from its pack until the rules say so.
-func _has_succession() -> bool:
-	return _pack.get("succession") != null
 
 
 ## The current prompt entry as written in the pack.
@@ -640,7 +700,12 @@ func _scroll() -> void:
 	# "Start over" may have come first.
 	if not _play.is_inside_tree():
 		return
-	_prompt_area.scroll_to_now()
+	if _succession_area == null:
+		_prompt_area.scroll_to_now()
+	elif _question_is_new:
+		# Not after a refused answer: that would scroll away from what was being done.
+		_request_area.scroll_to_question()
+	_question_is_new = false
 	_request_area.scroll_to_error()
 
 

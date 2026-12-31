@@ -14,7 +14,8 @@ extends PanelContainer
 ##   3. show the question, as the top of request_area.gd says. Its scrolling comes last,
 ##      because the height of this area decides how much RequestArea has
 ## After a refused answer nothing has changed, and nothing need be called. For any other
-## request, for none and at the end, hide the area. It keeps nothing of what it is given.
+## request, for none and at the end, hide the area or take it away. It keeps nothing of
+## what it is given.
 
 ## By the names of the texts, from the top: SuccessionWording.standing_lines() has them in
 ## the same order.

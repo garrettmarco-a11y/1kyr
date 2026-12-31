@@ -25,6 +25,10 @@ extends RefCounted
 ## to_data() hands out the whole state as plain data, the open question and a
 ## container half given up included, and Containers.from_data() makes a Containers
 ## from it that goes on the same. The fields are in save-and-resume.md, 2.7.
+##
+## How many containers may be active is the number of slots. It is part of the state,
+## begins as the limit MAX_ACTIVE_CONTAINERS and can fall below it, while the limits
+## never change (hub/specs/succession.md, section 6).
 
 const PROJECT := "project"
 const RELATIONSHIP := "relationship"
@@ -54,6 +58,8 @@ var _entries: Dictionary = {}
 ## Entry ids, oldest first.
 var _archive: Array[String] = []
 var _over_reason := ""
+## How many slots the line of wizards has now.
+var _slots: int
 
 # The step being carried out. _asking is the kind of the open question, or "".
 var _asking := ""
@@ -73,6 +79,7 @@ var _just_completed: Array[String] = []
 ## are those of wizard.json; they are copied, and Relationships count as made first.
 func _init(limits: Dictionary, relationships: Array = [], projects: Array = []) -> void:
 	_limits = limits.duplicate()
+	_slots = _limits["MAX_ACTIVE_CONTAINERS"]
 	_add_starting(RELATIONSHIP, relationships)
 	_add_starting(PROJECT, projects)
 
@@ -84,6 +91,7 @@ static func from_data(limits: Dictionary, data: Dictionary) -> Containers:
 		made._containers[container["id"]] = container.duplicate(true)
 	for entry: Dictionary in data["entries"]:
 		made._entries[entry["id"]] = entry.duplicate(true)
+	made._slots = data["slots"]
 	made._over_reason = data["over_reason"]
 	made._asking = data["asking"]
 	made._step = data["step"].duplicate(true)
@@ -123,12 +131,14 @@ func to_data() -> Dictionary:
 
 
 ## Everything on the record in every state, in the order made, as a copy:
-## "containers", "entries" and "archive" (entry ids, oldest first).
+## "containers", "entries", "archive" (entry ids, oldest first) and "slots" (how many
+## there are, used or not).
 func record() -> Dictionary:
 	return {
 		"containers": _containers.values().duplicate(true),
 		"entries": _entries.values().duplicate(true),
 		"archive": _archive.duplicate(),
+		"slots": _slots,
 	}
 
 
@@ -424,7 +434,7 @@ func _has_room(entry_kind: String) -> bool:
 
 
 func _slot_is_free() -> bool:
-	return slots_used() < _limits["MAX_ACTIVE_CONTAINERS"]
+	return slots_used() < _slots
 
 
 func _has_space(container: Dictionary) -> bool:

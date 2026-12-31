@@ -38,12 +38,12 @@ func test_case_29_a_created_wizard_with_a_reload_after_every_action() -> String:
 	var never_closed := open.begin_game()
 	p.reload()
 	p.eq("wizard", p.g.wizard(), CreationData.WIZARD)
-	p.eq("history", p.g.history(), CreationData.STARTING_LINES)
+	p.eq("history", p.g.history(), CreationData.lines_in_play())
 	var answers := RandomNumberGenerator.new()
 	answers.seed = 29
 	var problems := Games.play_both(p, never_closed, answers)
 	p.problems.clear()
-	p.eq("the history begins with", p.g.history().slice(0, 4), CreationData.STARTING_LINES)
+	p.eq("the history begins with", p.g.history().slice(0, 4), CreationData.lines_in_play())
 	return problems + p.finish()
 
 
@@ -96,7 +96,7 @@ func test_case_34_begin() -> String:
 	p.reload()
 	p.ready(0)
 	p.eq("marker", p.g.marker(), 1)
-	p.eq("history", p.g.history(), CreationData.STARTING_LINES)
+	p.eq("history", p.g.history(), CreationData.lines_in_play())
 	var data: Dictionary = p.disk.files.look()["data"]
 	p.eq("phase and draft in the file", [data["phase"], data["draft"]], ["game", null])
 	p.eq("wizard in the file", data["wizard"], CreationData.WIZARD)

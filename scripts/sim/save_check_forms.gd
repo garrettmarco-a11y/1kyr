@@ -1,12 +1,17 @@
 class_name SaveCheckForms
 extends RefCounted
 ## What each object in a save looks like: its fields, their types and the fixed
-## words. The tables are in hub/specs/save-and-resume.md, 2.2 to 2.8, and in the
-## specs named there. What one part says about another is in save_check.gd.
+## words, in version 2. The tables are in hub/specs/save-and-resume.md, 2.2 to 2.8, in
+## the specs named there, and in hub/specs/succession.md, 9.1. What one part says about
+## another is in save_check.gd.
 ##
 ## A form is a text:
 ##   text, number, bool, object, list, null
 ##   count                a number from 0 on
+##   positive             a number from 1 on
+##   written              a text that is not only white space
+##   nothing              {}
+##   succession step      a number from 2 to 5
 ##   int64                a whole number of 64 bits, written as text (4.3)
 ##   a name in WORDS      one of those words
 ##   a name in SHAPES     an object with exactly those fields. "?" after a field
@@ -27,7 +32,7 @@ const _STEP_KINDS := [
 	"check_skill", "uncheck", "gain_skill", "lose_skill", "gain_resource", "lose_resource",
 	"gain_tradition", "lose_tradition", "create_character", "kill_character",
 	"create_entry", "lose_entry", "move_entry", "regain_entry", "lose_container",
-	"choice", "optional", "condition",
+	"choice", "optional", "condition", "die",
 ]
 
 const WORDS := {
@@ -45,7 +50,12 @@ const WORDS := {
 		"project_completed", "magical_character_killed", "more_relationships_than_experiments",
 	],
 	"step kind": _STEP_KINDS,
-	"asking step kind": _STEP_KINDS + ["closing_entry"],
+	"asking step kind": _STEP_KINDS + ["closing_entry", "succession"],
+	"reported step kind": _STEP_KINDS + ["closing_entry"],
+	"succession stage": [
+		"skills", "encounters", "keep_project", "experiment", "fit_before_price", "price",
+		"fit_after_price",
+	],
 	"yes or no": ["yes", "no"],
 	"game state": ["ready_to_roll", "answering", "game_over"],
 	"container state": ["active", "completed", "lost"],
@@ -54,16 +64,20 @@ const WORDS := {
 	"lost relationship": ["last_relationship_lost"],
 	"container question": [
 		"choose_entry_kind", "write_entry", "give_up_container", "save_entry", "drop_archived",
-		"choose_entry", "place_entry",
+		"choose_entry", "place_entry", "keep_project",
 	],
-	"end reason": ["unpaid_cost", "last_relationship_lost", "prompt_limit", "no_entries_left"],
+	"end reason": [
+		"unpaid_cost", "last_relationship_lost", "prompt_limit", "no_entries_left", "prompt_death",
+		"no_slot_to_lose",
+	],
 	"unpaid": ["unpaid_cost"],
 	"cost action": ["check", "lose"],
 	"pick action": ["uncheck", "lose", "kill"],
 	"trait action": ["check", "uncheck", "lose", "kill", "create", "gain", "age"],
 	"entry change": ["placed", "moved", "regained", "lost", "saved"],
-	"container change": ["given_up", "completed"],
-	"step result": ["done", "skipped"],
+	"container change": ["given_up", "completed", "lost"],
+	"wizard change": ["died", "took_over"],
+	"step result": ["done", "skipped", "died"],
 }
 
 const KINDS := {
@@ -74,6 +88,7 @@ const KINDS := {
 	"event": "event",
 	"creation step": "kind",
 	"container answer": "result",
+	"death": "reason",
 }
 
 const SHAPES := {
@@ -89,6 +104,7 @@ const SHAPES := {
 	"pack": {
 		"name": "text", "wraps": "bool", "prompt_limit": "null or number", "prompts": "some any",
 		"wizard": "object", "creation": "null or object",
+		"succession": "null or succession data",
 	},
 	"random": {"seed": "int64", "state": "int64"},
 
@@ -97,6 +113,7 @@ const SHAPES := {
 		"TRAIT_NAME_MIN_LENGTH": "number", "TRAIT_NAME_MAX_LENGTH": "number",
 		"MAX_ACTIVE_CONTAINERS": "number", "MAX_ENTRIES_PER_CONTAINER": "number",
 		"MAX_ARCHIVE_ENTRIES": "number", "COMPLETION_UNCHECKS": "number",
+		"MIN_LINE_SLOTS": "number",
 		"CONTAINER_NAME_MIN_LENGTH": "number", "CONTAINER_NAME_MAX_LENGTH": "number",
 		"ENTRY_TEXT_MIN_LENGTH": "number", "ENTRY_TEXT_MAX_LENGTH": "number",
 		"CONCEPT_MIN_LENGTH": "number", "CONCEPT_MAX_LENGTH": "number",
@@ -109,11 +126,23 @@ const SHAPES := {
 		"history": "list of history line", "ending": "empty or ending", "visit": "visit",
 		"lists": "list of step list", "step": "empty or step", "asked": "bool",
 		"completion": "completion", "movement": "movement", "traits": "traits",
-		"containers": "containers",
+		"containers": "containers", "line": "some wizard of the line",
+		"succession": "empty or succession",
 	},
 	"history line": {
 		"turn": "count", "prompt": "count", "entry": "count", "id": "text",
-		"kind": "entry kind", "text": "text",
+		"kind": "entry kind", "text": "text", "wizard": "positive",
+	},
+	"wizard of the line": {"name": "text", "character_id": "text", "death": "empty or death"},
+	"death unpaid_cost": {
+		"reason": "text", "cause": "cause", "prompt": "count", "entry": "count", "turn": "count",
+	},
+	"death prompt_death": {
+		"reason": "text", "cause": "nothing", "prompt": "count", "entry": "count", "turn": "count",
+	},
+	"succession": {
+		"stage": "succession stage", "number": "positive", "traditions_held": "count",
+		"margin_at_death": "number", "goes_on": "bool", "project_completed": "bool",
 	},
 	"ending": {
 		"reason": "end reason", "cause": "empty or cause", "prompt": "count", "entry": "count",
@@ -127,6 +156,7 @@ const SHAPES := {
 	"visit": {
 		"entry": "count", "position": "count", "closing": "bool", "entry_created": "bool",
 		"project_completed": "bool", "magical_character_killed": "bool",
+		"margin_ignored": "number",
 	},
 	"step list": {
 		"step": "empty or step", "steps": "list of step", "at": "count", "picks_left": "count",
@@ -178,7 +208,7 @@ const SHAPES := {
 	"trait character": {
 		"id": "text", "name": "text", "kind": "text", "type": "trait type",
 		"disposition": "disposition", "alive": "bool", "death_cause": "blank or death cause",
-		"is_heir": "bool",
+		"is_heir": "bool", "became_wizard": "bool",
 	},
 
 	# 2.7
@@ -189,6 +219,7 @@ const SHAPES := {
 		"giving_up": "text", "saving": "text", "moved": "list of text",
 		"changed_entries": "list of text", "changed_containers": "list of text",
 		"completed": "list of text", "just_completed": "list of text",
+		"slots": "positive",
 	},
 	"container": {
 		"id": "text", "name": "text", "kind": "container kind", "entries": "list of text",
@@ -215,12 +246,16 @@ const SHAPES := {
 	"event entry": {"event": "text", "id": "text", "change": "entry change"},
 	"event container": {"event": "text", "id": "text", "change": "container change"},
 	"event step": {
-		"event": "text", "step": "count", "step_kind": "asking step kind",
+		"event": "text", "step": "count", "step_kind": "reported step kind",
 		"result": "step result", "inner": "bool", "declined": "bool", "asked": "bool",
 		"written": "empty or step",
 	},
+	"event wizard": {"event": "text", "number": "positive", "change": "wizard change"},
+	"event slots": {"event": "text", "slots": "positive"},
 
-	# The requests of prompts-and-movement.md, 10.1 and 10.2.
+	# The requests of prompts-and-movement.md, 10.1 and 10.2. The fields that one has
+	# only in a succession (succession.md, 5.1) may be left out here; save_check.gd
+	# says when they must be there.
 	"request choose_option": {
 		"kind": "text", "step_kind": "asking step kind", "step?": "count",
 		"options": "list of numbered option", "picks_left": "count",
@@ -235,14 +270,17 @@ const SHAPES := {
 	},
 	"request choose_trait": {
 		"kind": "text", "step_kind": "asking step kind", "step?": "count",
+		"succession_step?": "succession step", "number?": "positive", "total?": "positive",
 		"options": "list of trait option",
 	},
 	"request uncheck_after_completion": {
 		"kind": "text", "step_kind": "asking step kind", "step?": "count",
+		"succession_step?": "succession step", "number?": "positive", "total?": "positive",
 		"options": "list of text", "project_id": "text",
 	},
 	"request create_trait": {
 		"kind": "text", "step_kind": "asking step kind", "step?": "count",
+		"succession_step?": "succession step", "number?": "positive", "total?": "positive",
 		"options": "list of text", "trait_kind": "gained kind", "type": "blank or trait type",
 	},
 	"request create_character": {
@@ -256,18 +294,28 @@ const SHAPES := {
 	},
 	"request write_entry": {
 		"kind": "text", "step_kind": "asking step kind", "step?": "count",
+		"succession_step?": "succession step", "number?": "positive", "total?": "positive",
 		"options": "list of text", "entry_kind": "entry kind",
 	},
 	"request give_up_container": {
 		"kind": "text", "step_kind": "asking step kind", "step?": "count",
+		"succession_step?": "succession step", "number?": "positive", "total?": "positive",
 		"options": "list of container option", "no_room": "bool", "entry_id?": "text",
+		"too_many?": "positive",
+	},
+	"request keep_project": {
+		"kind": "text", "step_kind": "asking step kind", "step?": "count",
+		"succession_step?": "succession step", "number?": "positive", "total?": "positive",
+		"options": "list of text",
 	},
 	"request save_entry": {
 		"kind": "text", "step_kind": "asking step kind", "step?": "count",
+		"succession_step?": "succession step", "number?": "positive", "total?": "positive",
 		"options": "list of text", "container_id": "text",
 	},
 	"request drop_archived": {
 		"kind": "text", "step_kind": "asking step kind", "step?": "count",
+		"succession_step?": "succession step", "number?": "positive", "total?": "positive",
 		"options": "list of text", "entry_id": "text",
 	},
 	"request choose_entry": {
@@ -276,6 +324,7 @@ const SHAPES := {
 	},
 	"request place_entry": {
 		"kind": "text", "step_kind": "asking step kind", "step?": "count",
+		"succession_step?": "succession step", "number?": "positive", "total?": "positive",
 		"options": "list of text", "entry_id": "text",
 	},
 	"numbered option": {"number": "count", "step_kinds": "list of step kind"},
@@ -310,6 +359,7 @@ const SHAPES := {
 	"step choice": {"kind": "text", "pick": "count", "options": "some some step"},
 	"step optional": {"kind": "text", "steps": "some step"},
 	"step condition": {"kind": "text", "when": "condition", "steps": "some step"},
+	"step die": {"kind": "text"},
 
 	# The wizard: only what a game and the record sheet read of it.
 	"wizard": {
@@ -349,6 +399,16 @@ const SHAPES := {
 		"...": "",
 	},
 
+	# The pack's succession data, whole (succession.md, 4.1 and 4.3).
+	"succession data": {
+		"text": "text", "skills": "succession skills", "encounters": "some succession encounter",
+		"experiment": "succession experiment",
+	},
+	"succession skills": {"text": "text", "ask": "some succession group"},
+	"succession group": {"count": "positive", "type?": "trait type"},
+	"succession encounter": {"text": "written"},
+	"succession experiment": {"text": "text"},
+
 	# The pack's prompts: only what the used entries are compared with.
 	"prompt": {"entries": "list", "...": ""},
 }
@@ -376,6 +436,14 @@ static func fits(value: Variant, form: String) -> bool:
 			return value is int
 		"count":
 			return value is int and value >= 0
+		"positive":
+			return value is int and value >= 1
+		"succession step":
+			return value is int and value >= 2 and value <= 5
+		"written":
+			return value is String and value.strip_edges() != ""
+		"nothing":
+			return value is Dictionary and value.is_empty()
 		"bool":
 			return value is bool
 		"object":

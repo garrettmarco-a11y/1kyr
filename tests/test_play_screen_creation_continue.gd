@@ -207,7 +207,7 @@ func test_the_same_wizard_and_game_closed_after_every_action() -> String:
 	open.eq("it is a long game", screens.size() > Data.ROWS.size() + 20, true)
 	open.eq("over", open.screen.game.state(), "game_over")
 	open.eq("a summary with a history", open.screen.game.summary()["history"].slice(0, 4),
-			Data.STARTING_LINES)
+			Data.lines_in_play())
 	var lines := open.lines("HistoryList")
 	open.eq("What you wrote", lines.filter(
 			func(line: String) -> bool: return line.begins_with("Before the first prompt")).size(), 4)

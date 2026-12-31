@@ -275,10 +275,15 @@ func test_name_comes_before_the_concept() -> String:
 			["Record sheet", "Concept", "A concept.", SLOTS, "4 of 5 slots used"]])
 
 
+## The slots are those of the record, which begin as the limit.
 func test_limits_are_the_ones_given() -> String:
+	var limits := {"MAX_ACTIVE_CONTAINERS": 6, "MAX_ENTRIES_PER_CONTAINER": 1,
+			"MAX_ARCHIVE_ENTRIES": 2}
+	var wizard := _wizard()
+	var containers := Containers.new(limits.merged(LIMITS), wizard["relationships"],
+			wizard["projects"])
 	var sheet := RecordSheet.new()
-	sheet.show_record(_record(_traits(), _containers()), _wizard(), {"MAX_ACTIVE_CONTAINERS": 6,
-			"MAX_ENTRIES_PER_CONTAINER": 1, "MAX_ARCHIVE_ENTRIES": 2}, false)
+	sheet.show_record(_record(_traits(), containers), wizard, limits, false)
 	var lines := _shown(sheet)
 	sheet.free()
 	return _same([_section(lines, SLOTS)[0], _section(lines, SLOTS)[1], lines.count("Free slot"),

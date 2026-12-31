@@ -148,7 +148,8 @@ static func _creation(data: Dictionary) -> Dictionary:
 ##   position   of the open question in creation, from 1; 0 at the look over and
 ##              outside creation
 ##   positions  how many questions there are; 0 whenever position is
-##   name       of the wizard, in creation as far as it is made; "" if it has none
+##   name       of the wizard, in creation as far as it is made, and in a game the last
+##              of the line; "" if it has none
 ##   count      prompts answered; 0 in creation
 ##   limit      of prompts, from the saved pack; null if it has none and in creation
 ## A draft that is refused gives no positions and no name; go_on() reports it.
@@ -165,7 +166,7 @@ static func about(data: Dictionary) -> Dictionary:
 			said["name"] = creation.wizard()["name"]
 		return said
 	said["kind"] = FINISHED if data["game"]["state"] == Game.GAME_OVER else GAME
-	said["name"] = data["wizard"].get("name", "")
+	said["name"] = data["game"]["line"][-1]["name"]
 	said["count"] = data["game"]["count"]
 	said["limit"] = data["pack"]["prompt_limit"]
 	return said

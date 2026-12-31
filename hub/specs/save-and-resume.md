@@ -1,6 +1,6 @@
 # Spec: save and resume
 
-Stage 2. Covers the automatic save, the save file, opening it again, files that
+Stage 2, brought up to Stage 3. Covers the automatic save, the save file, opening it again, files that
 cannot be opened, setting an old game aside, and what the start screen offers. These
 are headless rules in `scripts/sim/`; the screens come later. `hub/decisions.md` wins
 over this file.
@@ -12,6 +12,8 @@ Owned by other specs, and only referred to here:
 - `prompts-and-movement.md`: rolls, requests, the history and the summary.
 - `traits-and-costs.md`, `projects-relationships-archive.md`: the record.
 - `play-screen.md`: layout, node names and keyboard, for the start screen too.
+- `succession.md`: the line of wizards, the state of a succession, what version 2 adds, and how version 1 is read.
+- `practice-pack.md`: the practice game and its save folder.
 
 Words used below:
 
@@ -69,6 +71,10 @@ The saved data is one object:
 | `game` | object or `null` | 2.4; `null` in `creation` |
 | `screen` | object | 2.8 |
 
+**New in version 2:** `pack` also holds `succession` (an object, or `null` if the pack has
+none). The other fields that version 2 adds are marked in the same way in 2.3, 2.4, 2.6
+and 2.7. They are as much a part of the save as the rest.
+
 The generator is saved in creation too, although creation draws nothing: otherwise
 closing the program before "Begin" would change the first roll.
 
@@ -81,6 +87,7 @@ One whole number for each constant, under the constant's name:
 `ENTRY_TEXT_MAX_LENGTH`, `CONCEPT_MIN_LENGTH`, `CONCEPT_MAX_LENGTH`,
 `FORWARD_DIE_SIDES`, `BACK_DIE_SIDES`.
 
+- **New in version 2:** also `MIN_LINE_SLOTS`.
 - The rules of creation and play, and the screen where it shows a limit, use these and not `balance.gd`. A new game copies them from `balance.gd`.
 - `PACK_NUMBER_MAX` is not among them: only the pack loader uses it.
 
@@ -94,7 +101,7 @@ The third column is the variable it comes from now. Later code may rename it.
 | `request` | object | `_request` | the open request with its options; `{}` if none |
 | `count` | whole number | `_count` | prompts answered |
 | `history` | list | `_history` | every line of "What you wrote", starting lines included |
-| `ending` | object | `_summary` | the summary without `history` and `record`; `{}` before the end |
+| `ending` | object | `_summary` | the summary without `history`, `line` and `record`; `{}` before the end |
 | `visit` | object | | what has happened on this visit: |
 | `visit.entry` | whole number | `_entry` | which entry of the prompt is shown; 0 before the first roll |
 | `visit.position` | whole number | `_position` | the step reached; 0 for the closing entry |
@@ -123,9 +130,18 @@ An item of `lists`:
 | `picks_left` | whole number | picks not yet made; 0 if it is not a choice |
 | `asked` | true or false | whether anything in it has asked something |
 
+**New in version 2:**
+
+| Field | Type | Why it is needed |
+|---|---|---|
+| `line` | list, never empty | every wizard of the line, in order (`succession.md`, section 3) |
+| `succession` | object | how far a succession has come (`succession.md`, 9.1); `{}` when there is none |
+| `visit.margin_ignored` | whole number, may be below 0 | a condition uses it (`succession.md`, 2.4 and 9.1); 0 at every roll |
+| `wizard`, in each line of `history` | whole number from 1 | who lived the line (`succession.md`, section 3) |
+
 - Steps are saved as values. The rules never compare them by identity, so it does not matter that they were once parts of the pack.
 - **Values left over** from a finished step or visit, for example in `step`, `completion` and the working fields of 2.7, are saved as they stand. Nobody has to decide which still matter.
-- `ending` holds `reason`, `cause`, `prompt`, `entry` and `count`. The summary's history and record are made again from `history`, `traits` and `containers`, which cannot change after the end.
+- `ending` holds `reason`, `cause`, `prompt`, `entry` and `count`. The summary's history, line and record are made again from `history`, `line`, `traits` and `containers`, which cannot change after the end.
 - **Not saved:** `_events`, which only lives during one action (its result is in `screen`); `_prompts` and `_prompt_limit`, which are in `pack`.
 
 ### 2.5 `movement`
@@ -145,6 +161,8 @@ The other variables come from `pack`, `limits` and `random`.
 | `last_numbers` | object: a whole number for each of `skill`, `resource`, `tradition`, `character` | `_last_number`, the numbering of new ids |
 | `over` | true or false | `_over` |
 
+**New in version 2:** each Character in `list` has `became_wizard`.
+
 ### 2.7 `containers`
 
 | Field | Type | Now in `Containers` |
@@ -161,6 +179,12 @@ The other variables come from `pack`, `limits` and `random`.
 | `saving` | text: the entry that would go into the full Archive | `_saving` |
 | `moved` | list of ids: those already moved by this step | `_moved` |
 | `changed_entries`, `changed_containers`, `completed`, `just_completed` | lists of ids | the same names with `_` |
+
+**New in version 2:**
+
+| Field | Type | Holds |
+|---|---|---|
+| `slots` | whole number from 1 | how many slots the line has (`succession.md`, section 6) |
 
 - Containers and entries number new ids by looking for the first free one. Nothing leaves these lists, so no number has to be saved.
 - **Watch the types.** Several of these are `Array[String]` in GDScript, and a list from a file is untyped. Fill them with `assign()`.
@@ -188,7 +212,7 @@ question itself.
 
 ### 3.1 Folder and names
 
-- The save folder is a **parameter** of the rules. The program passes `user://saves`; on Windows that is `%APPDATA%\Godot\app_userdata\Thousand Year Ritual\saves`. That path contains the project's name in `project.godot`, so renaming the project would leave old saves behind.
+- The save folder is a **parameter** of the rules. The program passes `user://saves`, or `user://practice-saves` for the practice game (`practice-pack.md`, section 7). On Windows the first is `%APPDATA%\Godot\app_userdata\Thousand Year Ritual\saves`. That path contains the project's name in `project.godot`, so renaming the project would leave old saves behind.
 - Every test passes a folder of its own under `user://`, and tests that load the main scene do too.
 
 | Name | Is |
@@ -205,7 +229,7 @@ A file is UTF-8 text without a byte order mark: a header line that ends in one l
 feed, then the saved data as JSON, to the end of the file.
 
 ```
-1kyr-save 1 16768 <64 characters>
+1kyr-save 2 <length> <64 characters>
 {"draft":null,"game":{ ...
 ```
 
@@ -214,7 +238,7 @@ The header is four parts with one space between them:
 | Part | Is |
 |---|---|
 | `1kyr-save` | always this word |
-| version | whole number from 1. **This spec is version 1** |
+| version | whole number from 1. **The version now is 2.** Version 1 is still read (`succession.md`, 9.2) |
 | length | the number of bytes after the header line |
 | checksum | the SHA-256 of those bytes, as 64 lower-case hexadecimal digits |
 
@@ -238,7 +262,7 @@ The first of these that applies:
 5. Otherwise there is no saved game.
 
 A `game.sav.new` is **cut off** if the checks of 8.1 give `incomplete` for its bytes, or
-would if its version were 1. That is what a stopped save leaves behind. It is not a
+would if its version were one that this game can read. That is what a stopped save leaves behind. It is not a
 saved game: no message is given for it, and the next save writes over it. The same goes
 for any `game.sav.new` that is not whole beside a `game.sav`.
 
@@ -272,6 +296,9 @@ The Stage 1 wizard in the turn told in `play-screen.md`, section 12, saved after
 prompt 5 is shown, "Check a Skill" was picked in its choice, and the payment is open.
 `...` marks what is left out here, and line breaks are added. The real data is one
 line. The header is that of the full file.
+
+**This is a version 1 file,** as written before Stage 3. Version 2 adds the fields of
+`succession.md`, 9.1.
 
 ```
 1kyr-save 1 16768 8633d1432861d89ac60df4cdeb2679ce7cf061ee15e9eb2a15e4a9a15e1e1a6a
@@ -469,11 +496,11 @@ The checks run in this order, and the first that applies decides.
 | 3 | it is empty | `incomplete` |
 | 4 | it has no line feed, and it begins with `1kyr-save` or is itself a beginning of that word | `incomplete` |
 | 5 | its first line does not have the form of a header, or there is no line feed | `damaged` |
-| 6 | the version is not one this game can read; now, any but 1 | `wrong_version` |
+| 6 | the version is not one this game can read; now, any but 1 and 2 | `wrong_version` |
 | 7 | fewer bytes follow than the header says | `incomplete` |
 | 8 | more bytes follow, or the checksum does not fit | `damaged` |
 | 9 | the data is not UTF-8, not JSON, not an object, or holds a number that 4.1 refuses | `damaged` |
-| 10 | the data does not fit (8.2) | `damaged` |
+| 10 | the data does not fit (8.2). Version 1 data is first brought to version 2, in memory (`succession.md`, 9.2) | `damaged` |
 | 11 | none of these | `ready` |
 
 The bytes are checked by a function that is given the bytes, or nothing if the file
@@ -490,9 +517,10 @@ It must still give `damaged`, never a crash or a game that is partly restored:
 
 - A field of sections 2.2 to 2.8 is missing, is not in the tables, or has another type. Fixed words, such as a `state` or a `kind`, must be on their list. A text in `random` must be a number in the range of 4.3.
 - `draft`, `wizard` and `game` are `null` exactly when 2.2 says so.
-- In `pack`, only the fields named in 2.2 and their types are looked at, and that `prompts` is not empty. The loader checked the rest when the game began, against the limits of that day, and the checksum says that nothing has changed.
+- In `pack`, only the fields named in 2.2 and their types are looked at, that `prompts` is not empty, and the form of `succession` (`succession.md`, 9.3). The loader checked the rest when the game began, against the limits of that day, and the checksum says that nothing has changed.
 - In `game`: `used` has one number for each prompt, from 0 to the number of its entries; `marker` is the number of a prompt; ids are not repeated; every id in a container's `entries`, in `archive` and in the working fields of 2.7 is that of a thing that exists, or `""` where the field is a text; `request` and `lists` are empty exactly when `state` is not `answering`; `ending` is empty exactly when `state` is not `game_over`; and `visit.entry` is one of the prompt's entries when `state` is `answering`.
 - The creation rules refuse the draft, with `bad_draft`. They are given the saved pack and the saved limits.
+- What does not fit in the line, a succession and the other fields of version 2 is listed in `succession.md`, 9.3.
 
 The numbers in `limits` are not compared with `balance.gd`, and the record is not
 judged by them.
@@ -503,7 +531,7 @@ judged by them.
 - **In `game`:** a game is made from the saved pack, wizard and limits, and given the saved state. **No step is run, no question asked anew, and nothing drawn.**
 - The program's generator gets the saved seed and state (4.3).
 - From then on nothing tells the game from one that was never closed: the same actions give the same results, ids, rolls and end.
-- **Saving it again at once would give the same file, byte for byte.** This is the simplest test that nothing was forgotten.
+- **For a version 2 file, saving it again at once would give the same file, byte for byte.** This is the simplest test that nothing was forgotten.
 
 ### 8.4 What the player is told
 
@@ -527,8 +555,9 @@ name."
 
 ### 9.1 What it offers
 
-The program opens on it. The heading is the pack's name, "Thousand Year Ritual"; it is
-left out if the pack has mistakes.
+The program opens on it. The heading is the pack's name, such as "Thousand Year
+Ritual"; it is left out if the pack has mistakes. In the practice game the line of
+`practice-pack.md`, section 8, stands under it.
 
 | Saved game | From the top |
 |---|---|
@@ -544,7 +573,7 @@ The line under "Continue":
 | game in progress | "Ines Marlow. Prompts answered: 3 of 12." |
 | finished game | "Ines Marlow. This game is over. Open it to read what you wrote." |
 
-- For a wizard with no name it begins "The ready-made wizard." The limit comes from the saved pack; without one the line ends "Prompts answered: 3."
+- The name is that of the wizard now playing, or of the last one. "The ready-made wizard." stands in its place only while a first wizard without a name is playing, or was the last. The limit comes from the saved pack; without one the line ends "Prompts answered: 3."
 - "Question 5 of 17" is read from the creation rules, made from the saved draft: the open question's position. The save does not look into the draft for it.
 - **The pack on disk has mistakes:** the two ways to start another game are left out, and the heading "The prompt pack has mistakes" with its list stands in their place. "Continue" still works, because the save has its own pack.
 - **The pack has no creation data:** "Make a new wizard" is left out.
@@ -567,6 +596,9 @@ unreadable ones too, the player is asked first:
 > The file is kept as old-game-1.sav in C:\...\saves. Nothing is deleted.
 >
 > [ Go back ]   [ Put it aside and start ]
+
+In the practice game the line of `practice-pack.md`, section 8, comes first in this
+question.
 
 | Saved game | Sentence |
 |---|---|
@@ -594,6 +626,8 @@ being read mostly cannot be renamed either. The player sees:
 > until the old file can be moved.
 >
 > [ Go back ]   [ Start without saving ]
+
+In the practice game the line of `practice-pack.md`, section 8, comes first here too.
 
 After "Start without saving" the new game begins, and **every save of it, the first
 included, tries to put the old file aside before it writes**:
@@ -773,12 +807,12 @@ the message of 8.4 is shown. Then start another game: `old-game-1.sav` has the o
 | 55 | a real save with one letter in the middle changed | `damaged` |
 | 56 | a real save with one byte added at the end | `damaged` |
 | 57 | `hello`; a picture's bytes; `{}` | `damaged` |
-| 58 | version 2, with a right length and checksum, and data of `{"new": true}` | `wrong_version` |
-| 59 | version 2, cut off after its header | `wrong_version` |
+| 58 | version 3, with a right length and checksum, and data of `{"new": true}` | `wrong_version` |
+| 59 | version 3, cut off after its header | `wrong_version` |
 | 60 | a right header over data that is `[]`; not JSON; not UTF-8 | `damaged` |
 | 61 | a right header over real data changed one way at a time: `game` left out; an extra field; `count` as text; `state` `"asleep"`; a `marker` of 99; an unknown id in `archive`; `request` `{}` while `answering`; `random.state` `"x"`; `draft` and `game` both given; a draft that `wizard-creation.md` refuses | `damaged` each time, no error in the log |
 | 62 | nothing is given to the check, as for a file that cannot be read | `cannot_open` |
-| 63 | version 2, whole, as `game.sav.new` beside a good `game.sav` | `wrong_version`: a newer game wrote it last. Byte by byte |
+| 63 | version 3, whole, as `game.sav.new` beside a good `game.sav` | `wrong_version`: a newer game wrote it last. Byte by byte |
 
 ### Failing to save
 
@@ -796,7 +830,7 @@ the message of 8.4 is shown. Then start another game: `old-game-1.sav` has the o
 
 | # | Start | Action | Expected |
 |---|---|---|---|
-| 71 | a game ended by each reason: `unpaid_cost`, also in a choice; `last_relationship_lost` with an entry `pending`; `prompt_limit`; `no_entries_left` | reload | all equal, the whole summary included; rolling and answering give `game_over` |
+| 71 | a game ended by each reason: `unpaid_cost`, also in a choice; `last_relationship_lost` with an entry `pending`; `prompt_limit`; `no_entries_left`; `prompt_death`; `no_slot_to_lose` | reload | all equal, the whole summary included; rolling and answering give `game_over` |
 | 72 | case 71 | read the start screen | "This game is over. Open it to read what you wrote."; "Continue" leads to the ending |
 | 73 | case 71 | "Start over" | the start screen; byte by byte |
 
@@ -808,7 +842,7 @@ the message of 8.4 is shown. Then start another game: `old-game-1.sav` has the o
 | 75 | the same pack | start another game; roll 1, 1 | the new text and steps |
 | 76 | the same, with a mistake put into `prompts.json` | read the start screen; "Continue" | "Continue" is there and works; the mistakes are listed in place of the other two |
 | 77 | a creation in progress; then the number of Skills in `creation.json` is changed | reload | still 17 questions |
-| 78 | a save made with `limits` that differ from `balance.gd`: 6 slots, texts up to 600 letters, a d10 with 4 sides | play on | a sixth container is allowed; 600 letters are accepted, 601 are not; no d10 is above 4; saving keeps these limits |
+| 78 | a save made with `limits` that differ from `balance.gd`: 6 slots (and `slots` 6, since the line began with them), texts up to 600 letters, a d10 with 4 sides | play on | a sixth container is allowed; 600 letters are accepted, 601 are not; no d10 is above 4; saving keeps these limits |
 
 ### Starting another game
 
@@ -868,8 +902,14 @@ Reading, writing and renaming are made to refuse as in section 7.
 
 | # | Start | Action | Expected |
 |---|---|---|---|
-| 95 | whatever is in `user://saves` | run the whole test suite; compare | byte by byte; if the folder was not there, it still is not |
+| 95 | whatever is in `user://saves` and in `user://practice-saves` | run the whole test suite; compare | byte by byte; if a folder was not there, it still is not |
 | 96 | the scripts in `scripts/sim/` | search them | `user://` is not in them |
+
+### Successions, and files of version 1
+
+Cases 77 to 98 and 111 of `succession.md`, section 13, belong here too: a reload at
+every question of a succession, whole lines, and version 1 files. They have no numbers
+of their own here.
 
 ## 13. Checks for a person
 

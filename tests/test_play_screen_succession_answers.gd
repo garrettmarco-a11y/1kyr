@@ -21,8 +21,10 @@ var _script_errors := Shared.Errors.new()
 
 
 ## Holds a key on what has the focus: one press and eight repeats. Then the press must have
-## led to the death and nothing more, and the next new press sends the empty form.
-func _hold(p: Line, code: Key, more: Dictionary = {}) -> String:
+## led to the death and nothing more, and the next new press sends the empty form. Space
+## types a letter where it can, so its repeats would fill NameBox.
+func _hold(p: Line, code: Key) -> String:
+	var more := {"unicode": 32} if code == KEY_SPACE else {}
 	p.eq("alive before", p.node("SuccessionArea"), null)
 	p.key_down(code, more)
 	var data: Dictionary = p.screen.game.to_data()

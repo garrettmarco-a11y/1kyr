@@ -5,7 +5,8 @@ extends ScrollContainer
 ## it sends what was picked or typed, and the play screen asks the rules.
 ##
 ## Each show_... call replaces everything in the area and puts the focus on the
-## first control. The controls have the names of section 13.1.
+## first control. The controls have the names of section 13.1, and the parts above them
+## those of 23.4.
 
 signal roll_pressed
 signal age_pressed
@@ -80,18 +81,22 @@ func show_age_list(happened: Array[String], characters: Array) -> void:
 	_finish()
 
 
-## words are those of Wording.request_words(), and limits those of the game.
+## words are those of Wording.request_words() or SuccessionWording.request_words(), and
+## limits those of the game. succession_text is the pack's text for the first question of
+## a succession; "" shows none. has_succession is whether the game has succession data,
+## the same as for the words: only then the note about the Heir is named HeirNote.
 func show_request(happened: Array[String], request: Dictionary, words: Dictionary,
-		limits: Dictionary) -> void:
+		limits: Dictionary, succession_text: String = "", has_succession: bool = false) -> void:
 	_begin(happened)
-	_content.add_child(UiParts.heading(words["question"]))
-	for line: Dictionary in words["lines"]:
-		_content.add_child(UiParts.line(line["text"], line["indent"]))
+	if succession_text != "":
+		_add_named(UiParts.line(succession_text), "SuccessionText")
+	_add_named(UiParts.heading(words["question"]), "QuestionHeading")
+	_add_lines("QuestionNotes", words["lines"])
 	if not words["groups"].is_empty():
 		_add_options(words["groups"], answered.emit)
 	match request["kind"]:
 		"create_trait", "create_character":
-			_add_new_trait_form(request, words)
+			_add_new_trait_form(request, words, has_succession)
 		"write_entry":
 			_add_writing_form(words, limits["ENTRY_TEXT_MAX_LENGTH"])
 		"place_entry":
@@ -127,8 +132,7 @@ func scroll_to_error() -> void:
 
 func _begin(happened: Array[String]) -> void:
 	clear()
-	for text: String in happened:
-		_content.add_child(UiParts.line(text))
+	_add_lines("HappenedLines", happened.map(Wording.text_line))
 
 
 func _finish() -> void:
@@ -139,6 +143,21 @@ func _finish() -> void:
 	_controls[0].grab_focus()
 	scroll_vertical = 0
 	follow_focus = true
+
+
+func _add_named(made: Control, node_name: String) -> void:
+	made.name = node_name
+	_content.add_child(made)
+
+
+## A holder of lines in the form of Wording.text_line(). An empty one is hidden, because
+## the column would leave a gap for it.
+func _add_lines(node_name: String, lines: Array) -> void:
+	var holder := UiParts.column()
+	for line: Dictionary in lines:
+		holder.add_child(UiParts.line(line["text"], line["indent"]))
+	holder.visible = not lines.is_empty()
+	_add_named(holder, node_name)
 
 
 func _add_button(node_name: String, text: String, action: Callable) -> Button:
@@ -169,14 +188,14 @@ func _add_options(groups: Array, action: Callable) -> void:
 # --- Forms ---
 
 
-func _add_new_trait_form(request: Dictionary, words: Dictionary) -> void:
+func _add_new_trait_form(request: Dictionary, words: Dictionary, has_succession: bool) -> void:
 	var is_character: bool = request["kind"] == "create_character"
 	var name_box := _add_name_box()
 	var type: ButtonGroup = null
 	var disposition: ButtonGroup = null
 	# Every Tradition is Magical, so there is nothing to say about its type.
 	if request.get("trait_kind", "") != "tradition":
-		type = _add_choice("TypeChoice", "Type", _TYPES, request["type"])
+		type = _add_choice("TypeChoice", "Type", _TYPES, request["type"], "FixedType")
 	if is_character:
 		disposition = _add_choice(
 				"DispositionChoice", "Disposition", _DISPOSITIONS, request["disposition"])
@@ -189,7 +208,10 @@ func _add_new_trait_form(request: Dictionary, words: Dictionary) -> void:
 		UiParts.link_arrows([tick])
 		_controls.append(tick)
 	if words["tick_note"] != "":
-		_content.add_child(UiParts.line(words["tick_note"], 1))
+		var note := UiParts.line(words["tick_note"], 1)
+		if is_character and has_succession:
+			note.name = "HeirNote"
+		_content.add_child(note)
 
 	var send := func() -> void:
 		var answer := {"name": name_box.text}
@@ -237,10 +259,15 @@ func _add_name_box() -> LineEdit:
 	return box
 
 
-## Radio buttons with none chosen; or only a text, and null, if the step fixes it.
-func _add_choice(node_name: String, label: String, choices: Dictionary, fixed: String) -> ButtonGroup:
+## Radio buttons with none chosen; or only a text, and null, if the step fixes it. That
+## text has the name fixed_name, if there is one.
+func _add_choice(node_name: String, label: String, choices: Dictionary, fixed: String,
+		fixed_name: String = "") -> ButtonGroup:
 	if fixed != "":
-		_content.add_child(UiParts.labelled(label, UiParts.line(choices[fixed])))
+		var text := UiParts.line(choices[fixed])
+		if fixed_name != "":
+			text.name = fixed_name
+		_content.add_child(UiParts.labelled(label, text))
 		return null
 	var holder := HFlowContainer.new()
 	holder.name = node_name

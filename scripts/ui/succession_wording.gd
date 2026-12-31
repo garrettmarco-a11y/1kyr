@@ -84,62 +84,56 @@ static func _death_line(death: Dictionary) -> String:
 # --- What just happened (10.2) ---
 
 
-## The lines of the last action, those of Wording.event_lines() among them, in order.
-## It can be used in every game. events are those of the last action, and
-## visit_events all of this visit, which end with them. state is the game's state,
-## and succession is game.succession, {} when there is none.
+## The lines of the last action, those of Wording.event_lines() among them, in order, by
+## the table in hub/specs/play-screen.md, 23.6. It can be used in every game. events are
+## those of the last action, and line is the line of wizards after it.
 ##
 ## Skills, Relationships and Projects that a succession takes away have the lines of
 ## 10.2 alone, without one more for each Skill or for each entry that goes with them.
-static func event_lines(events: Array, visit_events: Array, record: Dictionary, line: Array,
-		succession: Dictionary, state: String) -> Array[String]:
+static func event_lines(events: Array, record: Dictionary, line: Array) -> Array[String]:
 	var lines: Array[String] = []
-	var first := visit_events.size() - events.size()
 	var gone := _lost_containers(events)
-	var died_of_cost := false
-	var new_number := 0  # of the wizard who is taking over, 0 outside a succession
-	var said := []  # which kinds of loss have had their one line
-	for i: int in visit_events.size():
-		var event: Dictionary = visit_events[i]
-		var is_new := i >= first
-		var text := Wording.event_line(event, record) if is_new else ""
+	# The place in the line of the wizard playing when each event came. In a succession
+	# the one before is the wizard who died.
+	var playing := line.size() - 1 - events.filter(_is_take_over).size()
+	var took_over_now := false  # in this action, in a succession that is not over yet
+	var said := []  # which kinds of loss have had their one line in this succession
+	for event: Dictionary in events:
+		var text := Wording.event_line(event, record)
 		match event["event"]:
 			"wizard":
-				if event["change"] == "took_over":
-					new_number = event["number"]
-					text = _took_over_line(line[new_number - 1])
-			"step":
-				if event["result"] == "died":
-					died_of_cost = true
-				elif event["step_kind"] == "die":
-					new_number = 0
-					if state != "game_over":
-						text = (_OVER_AND_GOES_ON if _goes_on(visit_events.slice(i + 1), state)
-								else _OVER)
+				if _is_take_over(event):
+					playing += 1
+					took_over_now = true
+					said.clear()
+					text = _took_over_line(line[playing])
 			"trait":
 				# Only the Skills of step 2 go in the same action as the wizard.
-				if (is_new and new_number > 0 and _took_over_in(events)
-						and _is_lost_skill(event, record)):
-					text = _once("Skill", said, line[new_number - 2])
+				if took_over_now and _is_lost_skill(event, record):
+					text = _once("Skill", said, line[playing - 1])
 			"container":
-				if is_new and new_number > 0:
-					if event["change"] == "completed":
-						lines.append(text)
-						text = _PRICE_CANCELLED
-					elif event["change"] == "lost" and text == "":
-						text = _once("Relationship", said, line[new_number - 2])
+				if event["change"] == "lost" and text == "":
+					text = _once("Relationship", said, line[playing - 1])
 			"entry":
-				if is_new and event["change"] == "lost":
+				if event["change"] == "lost":
 					var entry := Wording.find_by_id(record["entries"], event["id"])
 					if entry["container_id"] in gone:
 						text = ""
-		if is_new and text != "":
+			"succession_over":
+				took_over_now = false
+				if event["price"] == "none":
+					lines.append(_PRICE_CANCELLED)
+				text = _over_line(line[playing - 1]["death"], event["steps_left"])
+		if text != "":
 			lines.append(text)
-	# After an unpaid cost nothing but a death of age can follow before the next roll.
-	if (died_of_cost and succession.is_empty() and state == "ready_to_roll"
-			and not events.any(_is_death_of_age)):
-		lines.append(_OVER_AND_SKIPPED)
 	return lines
+
+
+## death is that of the wizard who died in the succession.
+static func _over_line(death: Dictionary, steps_left: bool) -> String:
+	if death["reason"] == "unpaid_cost":
+		return _OVER_AND_SKIPPED
+	return _OVER_AND_GOES_ON if steps_left else _OVER
 
 
 static func _took_over_line(wizard: Dictionary) -> String:
@@ -156,18 +150,13 @@ static func _once(what: String, said: Array, wizard: Dictionary) -> String:
 	return text + " Nothing goes to the Archive." if what == "Relationship" else text
 
 
-static func _took_over_in(events: Array) -> bool:
-	return events.any(func(event: Dictionary) -> bool:
-		return event["event"] == "wizard" and event["change"] == "took_over")
+static func _is_take_over(event: Dictionary) -> bool:
+	return event["event"] == "wizard" and event["change"] == "took_over"
 
 
 static func _is_lost_skill(event: Dictionary, record: Dictionary) -> bool:
 	return (event["action"] == "lose"
 			and Wording.find_by_id(record["traits"], event["id"])["kind"] == "skill")
-
-
-static func _is_death_of_age(event: Dictionary) -> bool:
-	return event["event"] == "trait" and event["action"] == "age"
 
 
 ## The ids of the containers that a succession took away.
@@ -176,16 +165,6 @@ static func _lost_containers(events: Array) -> Array:
 			.filter(func(event: Dictionary) -> bool:
 				return event["event"] == "container" and event["change"] == "lost")
 			.map(func(event: Dictionary) -> String: return event["id"]))
-
-
-## Whether a step came after "you die". later are the events after it. A choice,
-## optional or condition that is done then may only be the one that held it.
-static func _goes_on(later: Array, state: String) -> bool:
-	return state == "answering" or later.any(func(event: Dictionary) -> bool:
-		if event["event"] == "wizard":
-			return true
-		return event["event"] == "step" and (event["result"] != "done"
-				or not event["step_kind"] in ["choice", "optional", "condition"]))
 
 
 # --- The questions (10.3) ---

@@ -34,8 +34,9 @@ extends RefCounted
 ##
 ## The line: line() hands out every wizard of this game in order, as in section 3 of
 ## hub/specs/succession.md. The last is the one playing. For now it holds one wizard,
-## and a death ends the game: no Heir takes over yet, and the succession in the state
-## is always {}.
+## and a death ends the game, by an unpaid cost or by the step "die": no Heir takes over
+## yet, and succession() is always {}. has_succession_data() says whether the pack holds
+## what an Heir is to be asked. It changes nothing in play yet.
 ##
 ## Saving: to_data() hands out the whole state between two actions as plain data,
 ## the object "game" of save-and-resume.md, 2.4, with the fields of succession.md, 9.1.
@@ -53,6 +54,7 @@ const ANSWERING := "answering"
 const GAME_OVER := "game_over"
 
 const UNPAID_COST := "unpaid_cost"
+const PROMPT_DEATH := "prompt_death"
 const PROMPT_LIMIT := "prompt_limit"
 const NO_ENTRIES_LEFT := "no_entries_left"
 
@@ -98,6 +100,7 @@ var _rng: RandomNumberGenerator
 var _prompts: Array
 var _wraps: bool
 var _prompt_limit: Variant  # an int, or null for no limit
+var _succession_data: Variant  # what the pack asks of an Heir, or null
 var _wizard: Dictionary
 var _limits: Dictionary
 
@@ -129,7 +132,7 @@ var _margin_ignored := 0  # what successions did to it (succession.md, 2.4); 0 f
 ## and "asked".
 var _lists: Array[Dictionary] = []
 
-# The trait or container step being carried out.
+# The trait or container step being carried out, or the "die" that ended the game.
 var _step := {}
 var _asked := false
 
@@ -147,6 +150,9 @@ func _init(pack: Dictionary, rng: RandomNumberGenerator, wizard: Dictionary = {}
 	_prompts = pack["prompts"].duplicate(true)
 	_wraps = pack["wraps"]
 	_prompt_limit = pack["prompt_limit"]
+	# A pack made without the loader may lack the field.
+	if pack.get("succession") != null:
+		_succession_data = pack["succession"].duplicate(true)
 	_wizard = (pack["wizard"] if wizard.is_empty() else wizard).duplicate(true)
 	_limits = limits.merged(_DEFAULT_LIMITS)
 	_line = [{"name": _wizard.get("name", ""), "character_id": "", "death": {}}]
@@ -244,6 +250,18 @@ func line() -> Array:
 	return _line.duplicate(true)
 
 
+## Whether the pack this game is played with says what an Heir is asked. Without it
+## every death ends the game.
+func has_succession_data() -> bool:
+	return _succession_data != null
+
+
+## The succession going on, with the fields of succession.md, 9.1, or {} if there is
+## none.
+func succession() -> Dictionary:
+	return _succession.duplicate(true)
+
+
 ## The ids of the Characters who can be declared dead of age now. Empty unless
 ## the state is "ready_to_roll".
 func can_die_of_age() -> Array:
@@ -277,7 +295,7 @@ func to_data() -> Dictionary:
 		"count": _count,
 		"history": history(),
 		"line": line(),
-		"succession": _succession.duplicate(true),
+		"succession": succession(),
 		"ending": _ending.duplicate(true),
 		"visit": {
 			"entry": _entry,
@@ -432,16 +450,17 @@ func _finish_visit() -> void:
 		_state = READY_TO_ROLL
 
 
-## The wizard playing has died of a cost that nothing can pay, which ends the game.
-func _die_unpaid(cause: Dictionary) -> void:
+## The wizard playing has died, which ends the game. The reason is UNPAID_COST, with the
+## cost that nothing can pay as its cause, or PROMPT_DEATH.
+func _die(reason: String, cause: Dictionary = {}) -> void:
 	_line.back()["death"] = {
-		"reason": UNPAID_COST,
+		"reason": reason,
 		"cause": cause.duplicate(true),
 		"prompt": marker(),
 		"entry": _entry,
 		"turn": _count + 1,
 	}
-	_end(UNPAID_COST, cause)
+	_end(reason, cause)
 
 
 ## Ends the game. cause is only for a death by cost.
@@ -482,7 +501,9 @@ func _begin(step: Dictionary) -> void:
 		_:
 			_step = step
 			_asked = false
-			if Traits.STEP_KINDS.has(step["kind"]):
+			if step["kind"] == "die":
+				_die(PROMPT_DEATH)
+			elif Traits.STEP_KINDS.has(step["kind"]):
 				_begin_trait_step()
 			else:
 				_follow_containers(_containers.start(step))
@@ -532,6 +553,8 @@ func _status(step: Dictionary) -> String:
 			return "ready" if _status(step["steps"][0]) == "ready" else "skipped"
 		"condition":
 			return _status(step["steps"][0]) if _is_true(step["when"]) else "skipped"
+		"die":
+			return "ready"
 	if Traits.STEP_KINDS.has(step["kind"]):
 		return _traits.status(step)
 	return _containers.status(step)
@@ -597,7 +620,7 @@ func _ask_pick(list: Dictionary) -> void:
 	if not options.is_empty():
 		_ask("choose_option", step["kind"], options, {"picks_left": list["picks_left"]})
 	elif _status(step) == "death":
-		_die_unpaid({
+		_die(UNPAID_COST, {
 			"reason": UNPAID_COST, "step_kind": step["kind"], "filters": {},
 			"costs": _written_costs(step),
 		})
@@ -711,7 +734,7 @@ func _follow_traits(result: Dictionary) -> String:
 	_request = {}
 	match result["result"]:
 		"death":
-			_die_unpaid(result["cause"])
+			_die(UNPAID_COST, result["cause"])
 		"skipped":
 			_report(_step, "skipped", _asked)
 		"done":

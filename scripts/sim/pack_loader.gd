@@ -1,15 +1,16 @@
 class_name PackLoader
 extends RefCounted
 ## Reads a prompt pack folder and checks all of it.
-## The format is in hub/specs/prompt-pack-format.md, and that of creation.json in
-## hub/specs/wizard-creation.md, section 3.
+## The format is in hub/specs/prompt-pack-format.md, that of creation.json in
+## hub/specs/wizard-creation.md, section 3, and that of succession.json in
+## hub/specs/succession.md, section 4.
 ##
 ## load_pack() returns {"pack": ..., "errors": [...]}: either a pack and no
 ## errors, or null and every error found. A pack is plain data:
 ##   {name, wraps, prompt_limit, prompts: [...], wizard: {...}, creation: {steps: [...]},
-##    succession: null}
-## creation is null if the folder has no creation.json. succession is always null for
-## now: succession.json (hub/specs/succession.md, section 4) is not read yet.
+##    succession: {text, skills: {text, ask}, encounters: [{text}, ...], experiment: {text}}}
+## creation is null if the folder has no creation.json, and succession is null if it has
+## no succession.json.
 ## An error is {file, place, code, message}; describe_error() makes it one line.
 ## The rules read the pack and never change it: copy the wizard for a new game.
 
@@ -17,6 +18,7 @@ const SETTINGS_FILE := "pack.json"
 const PROMPTS_FILE := "prompts.json"
 const WIZARD_FILE := "wizard.json"
 const CREATION_FILE := "creation.json"
+const SUCCESSION_FILE := "succession.json"
 
 const TYPES: Array[String] = ["mundane", "magical"]
 const DISPOSITIONS: Array[String] = ["friendly", "neutral", "hostile"]
@@ -53,6 +55,7 @@ const STEP_FIELDS := {
 	"choice": [["pick", "options"], []],
 	"optional": [["steps"], []],
 	"condition": [["when", "steps"], []],
+	"die": [[], []],
 }
 
 ## The same for each kind of creation step.
@@ -69,6 +72,7 @@ const NEEDED_CREATION_STEPS: Array[String] = ["name", "concept", "entries"]
 const LINKED_KINDS: Array[String] = ["character", "skill", "resource"]
 
 ## For each creation step with an `ask`: what its groups may hold besides `count`.
+## The Skills of a succession are asked for in the same way as those of creation.
 const GROUP_FIELDS := {
 	"characters": ["type", "is_heir"],
 	"skills": ["type"],
@@ -92,7 +96,8 @@ func load_pack(folder: String) -> Dictionary:
 	pack["wizard"] = _load_file(folder, WIZARD_FILE, _wizard)
 	pack["creation"] = _load_file(folder, CREATION_FILE, _creation) \
 			if _is_there(folder.path_join(CREATION_FILE)) else null
-	pack["succession"] = null
+	pack["succession"] = _load_file(folder, SUCCESSION_FILE, _succession) \
+			if _is_there(folder.path_join(SUCCESSION_FILE)) else null
 	return {"pack": pack if _errors.is_empty() else null, "errors": _errors}
 
 
@@ -620,6 +625,57 @@ func _check_creation_kinds(steps: Array) -> void:
 	if not has_repeat and entries_at != -1 and entries_at != kinds.size() - 1:
 		_error("step %d > kind" % (entries_at + 1), "bad_value",
 				"\"entries\" is not allowed here; it must be the last step.")
+
+
+# --- What an Heir is asked ---
+
+func _succession(data: Dictionary) -> Dictionary:
+	_check_fields(data, "", ["skills", "encounters", "experiment"], ["text"])
+	var succession := {"text": _guidance(data, "")}
+	if data.has("skills"):
+		succession["skills"] = _succession_skills(data["skills"], "skills")
+	if data.has("encounters"):
+		var encounters := []
+		var items := _list(data["encounters"], "encounters", "at least one Encounter")
+		for i in items.size():
+			encounters.append(_succession_encounter(items[i], "encounter %d" % (i + 1)))
+		succession["encounters"] = encounters
+	if data.has("experiment"):
+		succession["experiment"] = _succession_experiment(data["experiment"], "experiment")
+	return succession
+
+
+func _succession_skills(value: Variant, place: String) -> Dictionary:
+	if not _is_object(value, place):
+		return {}
+	var data: Dictionary = value
+	_check_fields(data, place, ["ask"], ["text"])
+	var skills := {"text": _guidance(data, place)}
+	if data.has("ask"):
+		skills["ask"] = _ask(data["ask"], place, "skills")
+	return skills
+
+
+## The text says what the Encounter is to be about, so it may not be empty.
+func _succession_encounter(value: Variant, place: String) -> Dictionary:
+	if not _is_object(value, place):
+		return {}
+	var data: Dictionary = value
+	_check_fields(data, place, ["text"])
+	return {"text": _text(data["text"], _at(place, "text"))} if data.has("text") else {}
+
+
+func _succession_experiment(value: Variant, place: String) -> Dictionary:
+	if not _is_object(value, place):
+		return {}
+	var data: Dictionary = value
+	_check_fields(data, place, [], ["text"])
+	return {"text": _guidance(data, place)}
+
+
+## The optional `text` of an object, "" if it is left out.
+func _guidance(data: Dictionary, place: String) -> String:
+	return _text(data["text"], _at(place, "text"), 0) if data.has("text") else ""
 
 
 # --- Values ---

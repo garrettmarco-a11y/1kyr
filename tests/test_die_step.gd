@@ -1,9 +1,10 @@
 extends RefCounted
-## The step `die` and what the screens read about a succession, before any Heir takes
-## over. Case numbers are those of hub/specs/succession.md, section 13.
+## The step `die` where it ends the game, and what the screens read about a succession.
+## Case numbers are those of hub/specs/succession.md, section 13.
 ##
 ## Most tests here are of games in which `die` ends the game for good: there is no
-## succession data, or no living Heir. A test that has both says so.
+## succession data, or no living Heir. A test that has both says so. What follows when the
+## Heir takes over is in the files named test_game_succession_...
 
 const Shared := preload("res://tests/test_game.gd")
 const State := preload("res://tests/test_game_state.gd")
@@ -98,7 +99,9 @@ func test_die_as_a_step_of_its_own() -> String:
 		var before: Dictionary = p.g.record()
 		p.roll()
 		_died(p)
-		p.eq("events", p.last["events"], [])
+		# A game with succession data says that a wizard died, also without an Heir (8.1).
+		p.eq("events", p.last["events"], [{"event": "wizard", "number": 1, "change": "died"}]
+				if p.g.has_succession_data() else [])
 		p.eq("record", p.g.record(), before)
 		p.eq("history", p.g.history(), [])
 		problems += p.finish()
@@ -272,18 +275,21 @@ func test_case_21_a_pack_without_succession_data() -> String:
 	return problems
 
 
-## Wren is living and the Heir, and there is succession data. THE NEXT RULES ORDER
-## CHANGES THIS: Wren then takes over after both deaths, and neither game ends here.
-func test_until_the_next_order_no_heir_takes_over() -> String:
+## Wren is living and the Heir, and there is succession data: after both deaths Wren takes
+## over, and neither game ends.
+func test_with_data_and_a_living_heir_neither_death_ends_the_game() -> String:
 	var p := Checked.new(_with_data([DIE, GAIN_RESOURCE]))
 	p.roll()
-	_died(p)
-	p.has("wren", "is_heir", true)
+	p.eq("reason", p.g.line()[0]["death"], _death())
 	var q := Checked.new(_bare(_with_data([CHECK])))
 	q.roll()
-	q.ended("unpaid_cost")
-	q.eq("cause", q.cause(["step_kind"]), ["check_skill"])
-	q.has("wren", "is_heir", true)
+	q.eq("cause", q.g.line()[0]["death"]["cause"].get("step_kind"), "check_skill")
+	for game: Checked in [p, q]:
+		game.eq("state", game.g.state(), "answering")
+		game.eq("summary", game.g.summary(), {})
+		game.asks("create_trait", [], {"step_kind": "succession"})
+		game.has("wren", "is_heir", false)
+		game.has("wren", "became_wizard", true)
 	return p.finish() + q.finish()
 
 

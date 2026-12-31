@@ -127,7 +127,7 @@ func test_standing_lines_for_both_deaths_and_a_choice() -> String:
 	]
 	for row: Array in rows:
 		var expected: Array = row[1] + ["Succession, step 4 of 5: Projects"]
-		var problem := _same(SuccessionScript.standing_lines(row[0], request, PACK["text"]), expected)
+		var problem := _same(SuccessionScript.standing_lines(row[0], request), expected)
 		if problem != "":
 			return problem
 	return ""
@@ -142,13 +142,19 @@ func test_the_names_of_the_five_steps() -> String:
 			"Succession, step 4 of 5: Projects", "Succession, step 5 of 5: The price"])
 
 
+## It is a text of its own (play-screen.md, 23.4), and never one of the standing lines.
 func test_the_packs_text_stands_with_the_first_question_only() -> String:
-	var first: Array = SuccessionScript.standing_lines(_line(), _skill_request(1), "Read this.")
-	var without: Array = SuccessionScript.standing_lines(_line(), _skill_request(1), "")
-	var second: Array = SuccessionScript.standing_lines(_line(), _skill_request(2), "Read this.")
-	var encounter: Array = SuccessionScript.standing_lines(_line(), _write_request(1), "Read this.")
-	return _same([first.size(), first[-1], without.size(), second.size(), encounter.size()],
-			[5, "Read this.", 4, 4, 4])
+	var requests := [_skill_request(1), _skill_request(2), _write_request(1), _write_experiment(),
+			_keep_request(["prove_it"])]
+	var texts := requests.map(func(request: Dictionary) -> String:
+		return SuccessionScript.opening_text(request, "Read this."))
+	var problem := _same(texts, ["Read this.", "", "", "", ""])
+	if problem == "":
+		problem = _same(SuccessionScript.opening_text(_skill_request(1), ""), "")
+	if problem == "":
+		problem = _same(requests.map(func(request: Dictionary) -> int:
+			return SuccessionScript.standing_lines(_line(), request).size()), [4, 4, 4, 4, 4])
+	return problem
 
 
 # --- 10.2: what just happened ---
@@ -330,7 +336,7 @@ func test_the_packs_texts_are_passed_on_as_they_are() -> String:
 				"question": "Write one sentence: an Experiment", "button": "Keep this sentence"},
 				{"pack": pack})
 	if problem == "":
-		problem = _same(SuccessionScript.standing_lines(_line(), _skill_request(1), text)[-1], text)
+		problem = _same(SuccessionScript.opening_text(_skill_request(1), text), text)
 	return problem
 
 
@@ -373,6 +379,12 @@ func test_give_up_container() -> String:
 		problem = _words(_give_up_request(projects, 1, 5), record, {"options": projects,
 				"question": "The line has 2 slots, and 3 Projects and Relationships. Give one up.",
 				"lines": ["Your last Relationship stays."]})
+	if problem == "":
+		# The line is about the options, and is not worked out from the number that are left.
+		var relationship := [office]
+		problem = _words(_give_up_request(relationship + projects, 1), record, {
+				"options": relationship + projects,
+				"question": "The line has 2 slots, and 3 Projects and Relationships. Give one up."})
 	return problem
 
 
@@ -595,7 +607,7 @@ func test_names_come_out_as_typed() -> String:
 		WordingScript.find_by_id(record["entries"], "experiment_1")["text"] = name
 		var before := [_wizard_event(1, "died"), _wizard_event(2, "took_over")]
 		var rows := [
-			[SuccessionScript.standing_lines(line, _skill_request(1), "").slice(0, 3), [
+			[SuccessionScript.standing_lines(line, _skill_request(1)).slice(0, 3), [
 				name + " has died.", "Prompt 3, third entry asked for a cost: lose a Resource."
 					+ " Nothing was left that could pay it.", "You are now " + name + "."]],
 			[SuccessionScript.event_lines(before + [_trait("walls", "lose")], record, line), [
@@ -814,10 +826,11 @@ func _question(what: String, request: Dictionary, record: Dictionary, where: Str
 	var standing := ["The first wizard has died.",
 			"Prompt 5, second entry asked for a cost: lose a Resource. Nothing was left that could pay it.",
 			"You are now Wren.", where]
-	if what == "question 1":
-		standing.append(PACK["text"])
 	var line := _line()
-	var problem := _same(SuccessionScript.standing_lines(line, request, PACK["text"]), standing)
+	var problem := _same(SuccessionScript.standing_lines(line, request), standing)
+	if problem == "":
+		problem = _same(SuccessionScript.opening_text(request, PACK["text"]),
+				PACK["text"] if what == "question 1" else "")
 	if problem == "" and line != _line():
 		problem = "the line was changed"
 	if problem == "":

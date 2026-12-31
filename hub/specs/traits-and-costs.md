@@ -1,6 +1,6 @@
 # Spec: traits and costs
 
-Stage 1, brought up to Stage 2. Covers Skills, Resources, Traditions, Characters,
+Stage 1, brought up to Stage 3. Covers Skills, Resources, Traditions, Characters,
 every way of paying a cost, and death when a cost cannot be paid. These are headless
 rules in `scripts/sim/`. `hub/decisions.md` wins over this file.
 
@@ -12,6 +12,10 @@ Owned by other specs, and only referred to here:
 - `play-screen.md`: what the player sees.
 - `wizard-creation.md`: the questions of creation, "Begin", and the created wizard.
 - `save-and-resume.md`: the save file, and the fields of the saved state.
+- `succession.md`: what happens at a death with a living Heir, and how wizards die.
+
+Where a rule below speaks of a death **with a living Heir**, the game also has
+succession data. In a game without it every death ends the game (`succession.md`, 2.5).
 
 ## 1. What the player sees and does
 
@@ -39,12 +43,13 @@ Owned by other specs, and only referred to here:
 | `alive` | Character | true, false | true |
 | `death_cause` | Character | `""`, `killed`, `age` | `""` |
 | `is_heir` | Character | true, false; true only on a Magical Character, and on at most one Character | false, unless the player makes them the Heir (4.4) |
+| `became_wizard` | Character | true, false; true for good once they take over as the wizard (`succession.md`, section 3) | false |
 
 Words used below:
 
 - A Skill, Resource or Tradition is **held** when `lost` is false.
 - A Skill or Tradition is **unchecked** when it is held and `checked` is false, and **checked** when it is held and `checked` is true.
-- A Character is **living** when `alive` is true.
+- A Character is **living** when `alive` is true and `became_wizard` is false.
 
 ### 2.2 Ids and order
 
@@ -119,6 +124,7 @@ nothing (section 8).
 - **Check:** needs an unchecked Skill. Sets `checked` to true. A checked Skill cannot be checked again until it is unchecked.
 - **Uncheck:** needs a checked Skill. Sets `checked` to false. It can then be checked again.
 - **Lose:** needs a held Skill. Sets `lost` to true and leaves `checked` as it was. **Checked Skills can be lost.** A lost Skill cannot be checked, unchecked or lost again.
+- In a succession all held Skills are lost at once (`succession.md`, 5.3).
 
 ### 4.2 Resources
 
@@ -130,7 +136,7 @@ nothing (section 8).
 
 - **Gain:** adds a Tradition: Magical, unchecked, held, with no linked trait. The player gives a name.
 - **Check**, **uncheck** and **lose** work as they do for Skills.
-- **Linked trait:** a record of which trait came with the Tradition. It is made with the Tradition in wizard creation, or given by the ready-made wizard. It has no effect in Stages 1 and 2. Losing or killing the linked trait does not change the Tradition or its `linked_id`, and losing the Tradition does not change the linked trait.
+- **Linked trait:** a record of which trait came with the Tradition. It is made with the Tradition in wizard creation, or given by the ready-made wizard. It has no effect in Stages 1 to 3. Losing or killing the linked trait does not change the Tradition or its `linked_id`, and losing the Tradition does not change the linked trait.
 
 ### 4.4 Characters
 
@@ -139,9 +145,9 @@ nothing (section 8).
 - **Create if none fits:** a `create_character` step can be marked so. If a living Character fits its filters, nothing is created, nothing is asked, and the step counts as done. Otherwise it is an ordinary create with those filters. Any other step that needs a Character, such as "create an Encounter with a friendly Mundane Character", uses this same rule before it runs.
 - **Kill:** the player picks one living Character that fits. `alive` becomes false and `death_cause` becomes `killed`. The result gives the Character's id and type, so that a condition such as "if you killed a Magical Character" can use it.
 - **Kill when none fits:** the player creates a Character who fits, and that Character is killed at once with no second question. The option to make them the Heir is not given. They stay on the record, dead.
-- **Killing the Heir** is allowed. In this stage it only marks the Character dead: `is_heir` stays true, nobody replaces them, and the game goes on.
+- **Killing the Heir** is allowed. It only marks the Character dead: `is_heir` stays true, nobody replaces them, and the game goes on. A death after that ends the game, unless a new Character was made the Heir in between.
 - **Dead of age:** the player may declare a living Mundane Character dead of age. `alive` becomes false and `death_cause` becomes `age`. "Old" is the player's judgement, since the game tracks no ages. It is not a step: it pays for nothing and does not count as a kill. When it is offered is in `prompts-and-movement.md`. Any open list of options must be worked out again afterwards.
-- A dead Character is never offered, killed or brought back. Characters die only in the two ways above.
+- A dead Character is never offered, killed or brought back. Characters die only in the two ways above. A Character who became the wizard is never offered or killed; how wizards die is in `succession.md`, section 2.
 
 ## 5. Paying a cost
 
@@ -231,9 +237,9 @@ Once accepted, a cost must be paid.
 
 - Death is a result of trying to pay, not of running low. A wizard with no unchecked Skill, no Resource and no unchecked Tradition lives until the next cost.
 - The result is `death` with a cause that holds: `reason` = `unpaid_cost`, the step kind, and the step's filters. For a choice, the step kind is `choice` and the kinds of its cost options are listed.
-- No trait changes when the wizard dies. No Character is marked dead.
-- In this stage any death ends the game, with or without a living Heir. The rest of the prompt entry is not carried out. Ending the game and the summary are in `prompts-and-movement.md`.
-- After death every change to traits is refused with `game_over`.
+- No trait changes when the wizard dies. No Character is marked dead. A succession then changes them, by its own steps.
+- With a living Heir the death leads to a succession, otherwise it ends the game (`succession.md`). In both cases the rest of the prompt entry is not carried out. Ending the game and the summary are in `prompts-and-movement.md`.
+- After the game has ended every change to traits is refused with `game_over`.
 
 ## 7. Death or skipped
 
@@ -261,13 +267,14 @@ from prompts. The builder may choose other names; the behaviour is fixed.
 - **Offer for a step:** the list of legal options. Each has the trait's `id`, the `action` (`check`, `lose`, `uncheck` or `kill`) and `substitute` (true for an option from the substitute offer that is not the kind and type asked for). An unchecked Tradition offered for a cost always has `substitute` true.
 - **Carry out a step with an answer:** the result is `done` (with the trait's id, the action and its type), `skipped`, `death` (with its cause) or `error`.
 - **Hand out the whole state** as plain data, and be made again from it. The fields are in `save-and-resume.md`, 2.6.
+- **For a succession:** find the living Heir and make them the wizard; lose all held Skills. Changes are not refused after a death that is succeeded (`succession.md`, section 16, part 3).
 
 An answer is checked against a freshly worked out offer. On an error nothing
 changes and the same request stands. The first of these that applies is returned:
 
 | Error | When |
 |---|---|
-| `game_over` | the wizard is already dead |
+| `game_over` | the game has ended |
 | `unknown_id` | no trait has that id |
 | `not_legal` | the trait exists but is not in the offer: already checked, lost, dead, or filtered out |
 | `empty_name` | the name is shorter than `TRAIT_NAME_MIN_LENGTH` after trimming |
@@ -415,7 +422,9 @@ apart. "Offer" means the full list of ids, in order.
 | # | Start | Action | Expected |
 |---|---|---|---|
 | 58 | nothing, no cost asked | none | The wizard is alive |
-| 59 | C Magical, Heir; then death as in case 5 | `gain_skill` | The game is over even with a living Heir. `game_over`; nothing is added |
+| 59 | nobody is the Heir; then death as in case 5 | `gain_skill` | The game is over. `game_over`; nothing is added |
+
+A death with a living Heir is tested by the cases of `succession.md`, section 13.
 
 ## 11. Open questions
 
@@ -429,5 +438,5 @@ Each has a default, used above, so building can go on.
 6. **A stationary Resource when none is held.** Default: skipped. No prompt from 1 to 8 asks for one.
 7. **Prompt 4, "Create a new Experiment or Uncheck an old one".** Experiments are never checked. Default: uncheck one Skill of either type.
 8. **Linked trait for a Tradition gained in play.** The draft gives one only at wizard creation. Default: none.
-9. **Naming an Heir in Stage 1.** Default: offered whenever a Magical Character is created and will live. It has no effect until Stage 3.
+9. **Naming an Heir in Stage 1.** Default: offered whenever a Magical Character is created and will live. The Heir takes over at the wizard's death (`succession.md`).
 10. **Longest name.** Default: 80 characters.

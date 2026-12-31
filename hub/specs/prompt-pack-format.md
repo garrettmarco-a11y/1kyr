@@ -1,6 +1,6 @@
 # Spec: prompt pack format and the Stage 1 pack
 
-Stage 1, brought up to Stage 2. Covers the files of a prompt pack, the fields of
+Stage 1, brought up to Stage 3. Covers the files of a prompt pack, the fields of
 every step, the checks made when a pack is loaded, and the exact content of
 `assets/packs/ritual/`: prompts 1 to 8, the ready-made wizard and the questions of
 wizard creation. The loader is headless code in `scripts/sim/`. `hub/decisions.md`
@@ -14,6 +14,8 @@ Owned by other specs, and only referred to here:
 - `play-screen.md`: what the player sees.
 - `wizard-creation.md`: the questions of creation, "Begin", and the created wizard.
 - `save-and-resume.md`: the save file, and the copy of the pack in it.
+- `succession.md`: the format and the Ritual content of `succession.json`, and what the step `die` does.
+- `practice-pack.md`: the practice pack, its launch option and its save folder.
 
 An **entry** is an Experiment or an Encounter. A **prompt entry** is the first,
 second or third part of a prompt. 1a, 1b and 1c are the three parts of prompt 1.
@@ -28,7 +30,7 @@ second or third part of a prompt. 1a, 1b and 1c are the three parts of prompt 1.
 
 A pack is a folder, `assets/packs/<pack>/`. The folder's name is the pack's
 internal id; the display name is in `pack.json`. It holds these files. The first
-three are required, and `creation.json` is optional:
+three are required, and `creation.json` and `succession.json` are optional:
 
 | File | Holds |
 |---|---|
@@ -36,6 +38,7 @@ three are required, and `creation.json` is optional:
 | `prompts.json` | prompts, their entries and steps (sections 4 to 6) |
 | `wizard.json` | the ready-made wizard (section 7) |
 | `creation.json` | the questions of wizard creation (section 7.5) |
+| `succession.json` | what an Heir is asked when they take over (section 7.6) |
 
 - The files are JSON in UTF-8. Each holds one object. Any other file in the folder is ignored.
 - Field names and fixed values are lower-case and must match exactly.
@@ -162,6 +165,9 @@ A step is an object with a required `kind` and the fields listed for that kind.
 | `move_entry` | `entry_kind`, `from` | `up_to` | `{"kind": "move_entry", "entry_kind": "experiment", "from": ["active", "archived"], "up_to": 2}` |
 | `regain_entry` | `entry_kind` | | `{"kind": "regain_entry", "entry_kind": "experiment"}` |
 | `lose_container` | | `container_kind` | `{"kind": "lose_container", "container_kind": "relationship"}` |
+| `die` | | | `{"kind": "die"}` |
+
+`die` means that the wizard dies here (`succession.md`, 2.2). It takes no fields.
 
 Fields used by one kind only:
 
@@ -441,6 +447,11 @@ each starting entry goes in a new container of its own.
 - The wording is the draft's. Its sentences that say how many to create are left out, because the screen says that from `count`. So **changing how many Skills are asked for means changing one number**.
 - The draft's example wizard, and its ideas for where to begin ("wizard school?"), are left out: creation suggests nothing.
 
+### 7.6 What an Heir is asked: `succession.json`
+
+The format is in `succession.md`, 4.1, and the Ritual file in 4.2 there. The file is
+**optional**. In a pack without it every death ends the game.
+
 ## 8. Prompts 1 to 8
 
 This table is the content of `prompts.json`. Each row is one prompt entry: `text` is
@@ -491,7 +502,7 @@ How the draft's words became steps:
 The loader is a `RefCounted` class in `scripts/sim/`. The builder may choose the
 names; the behaviour is fixed.
 
-- It is given the path of a pack folder, such as `res://assets/packs/ritual`. The path is a parameter, so tests can load packs from `user://`. Which pack the game plays is named in one place, outside `scripts/sim/`.
+- It is given the path of a pack folder, such as `res://assets/packs/ritual`. The path is a parameter, so tests can load packs from `user://`. Which packs the program can open is named in one place, outside `scripts/sim/`: the Ritual pack, or the practice pack with the launch option of `practice-pack.md`.
 - It gives back either a pack and no errors, or no pack and one or more errors. It never gives back part of a pack, and it does not repair or guess.
 - It finds every error it can in one go, so the owner can fix them together.
 - It uses no chance, so its tests need no seed.
@@ -505,6 +516,9 @@ stay absent when left out.
 Its field `creation` holds the object of `creation.json`, or `null` if there is no
 such file. In it, `text` and `linked_text` become `""` when left out; `type`,
 `is_heir` and `entry_kind` stay absent.
+
+Its field `succession` holds the object of `succession.json`, or `null` if there is no
+such file. In it, `text` becomes `""` when left out; `type` stays absent.
 
 The rules read the pack and never change it. A new game copies the wizard it starts
 from.
@@ -520,7 +534,7 @@ Each error holds four things:
 
 | Part | Is |
 |---|---|
-| `file` | `pack.json`, `prompts.json`, `wizard.json` or `creation.json` |
+| `file` | `pack.json`, `prompts.json`, `wizard.json`, `creation.json` or `succession.json` |
 | `place` | where in the file (9.3) |
 | `code` | one of the codes below |
 | `message` | a sentence for a person: what is wrong and what is allowed |
@@ -533,7 +547,7 @@ If `place` is empty, it and its colon are left out.
 
 | Code | When | `place` | The message names |
 |---|---|---|---|
-| `missing_file` | the file is not there or cannot be read. If the folder is missing, the three required files are reported. `creation.json` is reported only if it is there and cannot be read | empty | the full path |
+| `missing_file` | the file is not there or cannot be read. If the folder is missing, the three required files are reported. `creation.json` and `succession.json` are each reported only if the file is there and cannot be read | empty | the full path |
 | `bad_json` | the parser refuses the file | `line N` | the parser's own message |
 | `missing_field` | a required field is absent | the field | the field |
 | `unknown_field` | a field this spec does not list for that object or step kind | the field | the fields allowed there |
@@ -541,7 +555,7 @@ If `place` is empty, it and its colon are left out.
 | `unknown_step_kind` | `kind` is text, but not a kind in section 5 or 6; in `creation.json`, not one in 7.5 | the step's `kind` | the kind found |
 | `bad_value` | the right JSON type, but not allowed: outside a list of values, a range, a length or a limit; an empty text; a `linked_id` that names nothing it may; a malformed or forbidden id | the field or item | the value, and what is allowed |
 | `duplicate_id` | an id in `wizard.json` used before in the file, or a prompt `number` used before | the later one | the id, and the place of the first |
-| `empty_list` | a list that needs at least one item has none: `prompts`, `entries` of a prompt, `options`, an option, `steps` of an `optional` or `condition`, `traits`, `from`; in `creation.json`, `steps`, `ask`, `linked_kinds` | the field, or the option | what is needed |
+| `empty_list` | a list that needs at least one item has none: `prompts`, `entries` of a prompt, `options`, an option, `steps` of an `optional` or `condition`, `traits`, `from`; in `creation.json`, `steps`, `ask`, `linked_kinds`; in `succession.json`, `ask`, `encounters` | the field, or the option | what is needed |
 
 Details:
 
@@ -551,6 +565,7 @@ Details:
 - One option in `options` is `bad_value` at `options`. A value given twice in `traits` or `from` is `bad_value` at that field, and so is a value that is not on the list.
 - Too many containers: `bad_value` at the first one past the limit, counting Relationships and then Projects. Too many entries: at the first entry past the limit. A second Heir, or a Mundane one: at that Character's `is_heir`.
 - In `creation.json`, the faults that are `bad_value` or `empty_list`, with their places, are in `wizard-creation.md`, 3.3. `text` and `linked_text` there may be empty.
+- In `succession.json`, every fault with its code and place is in `succession.md`, 4.3.
 
 ### 9.3 Places
 
@@ -563,15 +578,17 @@ from 1 by their position in the file; fields are named as they are.
 | `entries` | `entry 2` |
 | `steps`, also in `creation.json`, or an option | `step 1` |
 | `options` | `option 2` |
-| `ask` | `ask 1` |
+| `ask`, also in `succession.json` | `ask 1` |
+| `encounters` | `encounter 1` |
 | `characters`, `skills`, `resources`, `traditions`, `relationships`, `projects` | `character 1`, `skill 1`, `resource 1`, `tradition 1`, `relationship 1`, `project 1` |
 
 Examples: `prompt_limit`; `prompt 7 > entry 3 > step 1 > option 2 > step 1 > kind`;
-`relationship 1 > entry 1 > id`; in `creation.json`, `step 7 > ask 2 > count`.
+`relationship 1 > entry 1 > id`; in `creation.json`, `step 7 > ask 2 > count`; in
+`succession.json`, where `skills` is an object and not a list, `skills > ask 1 > count`.
 
 ### 9.4 Order, and no false alarms
 
-- Files are checked in the order `pack.json`, `prompts.json`, `wizard.json`, `creation.json`. An error in one does not stop the others.
+- Files are checked in the order `pack.json`, `prompts.json`, `wizard.json`, `creation.json`, `succession.json`. An error in one does not stop the others.
 - Inside a file, objects are checked in the order written. In one object: missing fields, in the order this spec lists them; unknown fields, in the order written; then the values, in the order this spec lists them, going into each list as it is reached.
 - One mistake gives one error:
   - a file that is missing, does not parse or is not an object is not checked further;
@@ -596,7 +613,7 @@ like TYOV, would need to change or add:
 - the limits now in `balance.gd`: slots, entries for each container, Archive size;
 - which kinds of container exist, whether a full one completes, and what giving one up keeps;
 - which traits can pay for a cost, and what death does;
-- more step kinds and conditions, for lasting effects, succession and endings.
+- more step kinds and conditions, for lasting effects and endings.
 
 Until then such a pack does not load, because its fields and kinds are unknown. A
 new optional field or step kind can be added without changing the packs that exist.
@@ -669,6 +686,8 @@ listed. Tests write it to a folder under `user://`.
 | 9 | TP with `pick` 3 and two options | Loads: options can be picked again |
 | 10 | TP with an extra file `notes.txt` | Loads |
 | 11 | TP; play a game to its end; compare the loaded pack with a fresh load | Equal |
+
+The practice pack is loaded in cases 1 to 5 of `practice-pack.md`, section 10.
 
 ### 11.3 Bad packs
 
@@ -745,6 +764,11 @@ numbers are in the second column. A copy is a copy of the Ritual pack.
 | 61 | 66 | a copy with `skills` before `characters` | Loads, with the steps in that order |
 | 62 | 67 | a copy with the changes of `wizard-creation.md`, 3.3, rows 3 to 10, one at a time | The code and place in that table |
 | 63 | 68 | a copy without `creation.json` | No errors. `creation` is `null`, and a game with the ready-made wizard can be started |
+
+### 11.6 What an Heir is asked
+
+Cases 99 to 105 of `succession.md`, section 13, test the loading of `succession.json`
+and of the step `die`. They have no numbers of their own here.
 
 ## 12. Where each rule is covered
 

@@ -8,7 +8,8 @@ const PACK := "res://assets/packs/ritual"
 const SPEC := "res://hub/specs/prompt-pack-format.md"
 const CREATION_SPEC := "res://hub/specs/wizard-creation.md"
 const ABSENT := "<absent>"
-const FILES: Array[String] = ["pack.json", "prompts.json", "wizard.json", "creation.json"]
+const FILES: Array[String] = ["pack.json", "prompts.json", "wizard.json", "creation.json",
+		"succession.json"]
 
 
 func test_case_01_settings_and_size() -> String:

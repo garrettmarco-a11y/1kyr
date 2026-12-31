@@ -16,26 +16,31 @@ func test_case_09_whole_games() -> String:
 		var turns := 0
 		while p.screen.game.state() != "game_over" and turns < 400 and p.problems.is_empty():
 			turns += 1
-			p.check("in turn %d" % turns)
+			p.check_shown("in turn %d" % turns)
 			if p.screen.game.state() == "ready_to_roll":
 				p.press("RollButton")
 			else:
 				p.answer_any()
-		p.check("at the end")
+		p.check_shown("at the end")
 		p.eq("state", p.screen.game.state(), "game_over")
 		var summary: Dictionary = p.screen.game.summary()
-		p.has_line("EndArea", Wording.cause_text(summary, 12))
-		p.eq("list", p.lines("HistoryList"), _history(summary))
+		p.has_line("EndArea", SuccessionWording.ending_text(summary, p.screen.game.limits(), 12, true))
+		p.eq("list", p.lines("HistoryList"), _history(summary, true))
 		var problem := p.finish()
 		if problem != "":
 			return "seed %d: %s" % [with_seed, problem]
 	return ""
 
 
-## What the list must hold, worked out from the summary.
-func _history(summary: Dictionary) -> Array:
+## What the list must hold, worked out from the summary. With succession data every wizard
+## who wrote something has a heading.
+func _history(summary: Dictionary, has_data: bool = false) -> Array:
 	var lines := []
+	var writer := 0
 	for line: Dictionary in summary["history"]:
+		if has_data and line["wizard"] != writer:
+			writer = line["wizard"]
+			lines.append(SuccessionWording.wizard_heading(summary["line"], writer))
 		lines.append("%s - %s" % [Wording.prompt_heading(line["prompt"], line["entry"]),
 				line["kind"].capitalize()])
 		lines.append(line["text"])

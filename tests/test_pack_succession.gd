@@ -76,10 +76,10 @@ func test_case_100_no_file() -> String:
 	return _loads_as(_packs._tp(), null)
 
 
-func test_the_ritual_pack_has_no_file_yet() -> String:
+func test_case_105_the_ritual_pack_has_the_file() -> String:
 	var result := PackLoader.new().load_pack("res://assets/packs/ritual")
 	return _packs._all([[result["errors"], []],
-			[_packs._get_in(result, ["pack", "succession"]), null]])
+			[_packs._get_in(result, ["pack", "succession"]), loaded()]])
 
 
 func test_case_101_only_the_required_fields() -> String:

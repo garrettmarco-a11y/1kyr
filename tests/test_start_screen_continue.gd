@@ -29,7 +29,7 @@ func _come_back(p: Shared.Play, want: Array = []) -> Shared.Play:
 	p.eq("focus is on the first control", p.focus(), p.node("HistoryList") \
 			if p.screen.game.state() == "game_over" else p.screen._request_area.controls()[0])
 	p.eq("sheet is at its top", p.node("RecordSheet").scroll_vertical, 0)
-	p.check("after coming back")
+	p.check_shown("after coming back")
 	return p
 
 
@@ -296,7 +296,7 @@ func test_the_first_save_fails() -> String:
 	var disk := Shared.Folder.new()
 	disk.make_folder("game.sav.new")
 	var p := Shared.Play.new(Shared.RITUAL, 1, "ready_made", disk)
-	p.check("although it is not saved")
+	p.check_shown("although it is not saved")
 	p.eq("error", p.screen.save_error, "save_failed")
 	p.eq("SaveNote", p.node("SaveNote"), null)
 	disk.remove("game.sav.new")

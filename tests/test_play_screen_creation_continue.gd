@@ -162,7 +162,7 @@ func test_the_limits_of_the_save_stay() -> String:
 		Creating.answer_as_ines(Creating.making(p))
 		p.eq("limits in the file after " + id, Creating.saved(p)["limits"], limits)
 	Creating.making(p).send()
-	p.check("after Begin")
+	p.check_shown("after Begin")
 	p.has_line("RecordSheet", "4 of 6 slots used")
 	p.eq("limits of the game", p.screen.game.limits(), limits)
 	p.eq("limits in its file", Creating.saved(p)["limits"], limits)
@@ -297,7 +297,7 @@ func test_case_77_closed_in_the_middle_of_a_third_prompt() -> String:
 	p.eq("NameBox", Start.text_of(p, "NameBox"), "")
 	p.eq("focus", p.focus(), p.node("NameBox"))
 	p.eq("files", p.disk.files(), files)
-	p.check("after coming back")
+	p.check_shown("after coming back")
 
 	# Finished with the same answers as a game that was never closed.
 	var never := _to_the_third_prompt()

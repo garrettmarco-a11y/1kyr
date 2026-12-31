@@ -71,7 +71,7 @@ static func pack_with_free_entries() -> String:
 
 ## The game before its first roll as in case 58, and the file that goes with it.
 static func check_begun(p: Shared.Play) -> void:
-	p.check("after Begin")
+	p.check_shown("after Begin")
 	p.eq("screens after Begin", screens(p), ["RecordSheet"])
 	p.eq("creation after Begin", p.screen.creation, null)
 	p.eq("wizard", p.screen.game.wizard(), Data.WIZARD)
@@ -218,7 +218,7 @@ func test_one_save_for_one_action() -> String:
 	s.choose("KindChoice", "encounter")
 	s.send()
 	_saves_once(p, "Begin", s.send)
-	p.check("after Begin")
+	p.check_shown("after Begin")
 
 	p.screen.saves.look_at = Callable()
 	return p.finish()
@@ -291,7 +291,7 @@ func test_a_game_shown_by_a_caller_takes_the_place_of_a_creation() -> String:
 	var p := start()
 	var pack: Dictionary = PackLoader.new().load_pack(RITUAL)["pack"]
 	p.screen.show_game(Start.Game.new(pack, p.rng, {}, [], SavedGame.new_limits()), pack)
-	p.check("in the game")
+	p.check_shown("in the game")
 	p.eq("screens", screens(p), ["RecordSheet"])
 	p.eq("creation", p.screen.creation, null)
 	return p.finish()

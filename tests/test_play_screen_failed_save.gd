@@ -111,7 +111,7 @@ func test_a_game_that_was_never_saved() -> String:
 	var whole := disk.path
 	disk.path = whole.path_join("file/saves")
 	var p := Shared.Play.new(Shared.RITUAL, 1, "ready_made", disk)
-	p.check("before the first roll")
+	p.check_shown("before the first roll")
 	p.eq("line", _line(p), NEVER_SAVED)
 	p.eq("SaveNote", p.node("SaveNote"), null)
 	p.press("RollButton")
@@ -214,7 +214,7 @@ func test_a_whole_game_with_every_save_failing() -> String:
 		var when := "after action %d" % actions
 		bad.eq("screen " + when, _without_messages(bad), _without_messages(good))
 		bad.eq("line " + when, _line(bad), NEVER_SAVED)
-		bad.check(when)
+		bad.check_shown(when)
 		if good.screen.game.state() == "game_over":
 			break
 		for p: Shared.Play in [good, bad]:
@@ -456,7 +456,7 @@ func test_freeing_the_scene_leaves_no_node() -> String:
 			var p := Start.start(Start.creation_saved_at("review"))
 			p.press("ContinueButton")
 			p.press("SendButton")
-			p.check("after Begin")
+			p.check_shown("after Begin")
 			return p,
 		"the end": _unsaved_end,
 		"the question": func() -> Shared.Play:

@@ -1,8 +1,7 @@
 extends RefCounted
 ## The files of the practice pack, compared with their specs, which are read here so that
 ## nothing is written out a second time. Case numbers are those of
-## hub/specs/practice-pack.md, section 10. Case 3 waits until the Ritual pack has its
-## succession.json; until then the file is compared with hub/specs/succession.md, 4.2.
+## hub/specs/practice-pack.md, section 10.
 
 const Game := preload("res://scripts/sim/game.gd")
 const Errors := preload("res://tests/test_game.gd").ScriptErrors
@@ -99,7 +98,14 @@ func test_case_02_it_equals_the_spec() -> String:
 	return c.text()
 
 
-## In place of case 3.
+func test_case_03_the_succession_is_that_of_the_ritual_pack() -> String:
+	var c := Check.new()
+	var bytes := FileAccess.get_file_as_bytes(PACK.path_join("succession.json"))
+	c.same("it can be read", bytes.is_empty(), false)
+	c.same("the same bytes", FileAccess.get_file_as_bytes(RITUAL.path_join("succession.json")), bytes)
+	return c.text()
+
+
 func test_the_succession_equals_its_spec() -> String:
 	var c := Check.new()
 	var pack := _load(c)

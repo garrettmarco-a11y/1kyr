@@ -44,7 +44,7 @@ func _check_saved(p: Shared.Play, old: PackedByteArray) -> String:
 	p = p.reopen()
 	p.press("ContinueButton")
 	p.eq("continued", p.screen.game.record(), record)
-	p.check("after coming back")
+	p.check_shown("after coming back")
 	return p.finish()
 
 
@@ -77,7 +77,7 @@ func test_case_50_the_old_game_cannot_be_put_aside() -> String:
 	p.screen.saves.refuses_renaming = false
 	p.press("ReadyMadeButton")
 	p.press("PutAsideButton")
-	p.check("in the new game")
+	p.check_shown("in the new game")
 	p.eq("old file", p.disk.files().get("old-game-1.sav"), files["game.sav"])
 	return p.finish()
 
@@ -118,14 +118,14 @@ func test_case_51_start_without_saving() -> String:
 	p.press("ReadyMadeButton")
 	p.press("PutAsideButton")
 	p.press("StartUnsavedButton")
-	p.check("in the new game")
+	p.check_shown("in the new game")
 	p.eq("no start screen", p.node("StartScreen"), null)
 	p.eq("focus", p.focus(), p.node("RollButton"))
 	p.eq("error at the start", p.screen.save_error, "save_failed")
 	p.eq("never saved", p.screen.saves.was_ever_saved(), false)
 	p.eq("files at the start", p.disk.files(), files)
 	p.press("RollButton")
-	p.check("after the roll")
+	p.check_shown("after the roll")
 	p.eq("error after the roll", p.screen.save_error, "save_failed")
 	p.eq("files after the roll", p.disk.files(), files)
 	p.screen.saves.refuses_renaming = false
@@ -144,7 +144,7 @@ func test_an_old_file_that_cannot_be_read() -> String:
 	p.press("PutAsideButton")
 	p.eq("message", Start.shown(p), ["AsideFailed"])
 	p.press("StartUnsavedButton")
-	p.check("in the new game")
+	p.check_shown("in the new game")
 	p.press("RollButton")
 	p.eq("error while it cannot be read", p.screen.save_error, "save_failed")
 	p.eq("files while it cannot be read", p.disk.files(), files)

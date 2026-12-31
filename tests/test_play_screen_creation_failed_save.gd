@@ -58,7 +58,7 @@ func test_case_82_at_an_answer_at_back_and_at_begin() -> String:
 	p.eq("the file is the old one", p.disk.files()["game.sav"], file)
 
 	s.send()
-	p.check("after Begin")
+	p.check_shown("after Begin")
 	p.eq("Begin stands", p.screen.game.wizard(), Data.WIZARD)
 	p.eq("the same node in play", p.node("SaveLine"), line)
 	p.eq("line after Begin", Start.text_of(p, "SaveLine"), Failed.SAVED_BEFORE)
@@ -111,7 +111,7 @@ func test_two_scenes_on_one_creation() -> String:
 	Creating.answer_as_ines(Creating.making(b))
 	b.eq("line", Start.text_of(b, "SaveLine"), Failed.CHANGED)
 	Creating.making(b).send()
-	b.check("after Begin")
+	b.check_shown("after Begin")
 	b.eq("line in play", Start.text_of(b, "SaveLine"), Failed.CHANGED)
 	b.eq("the file is A's", b.disk.files(), files)
 	return a.finish() + b.finish()

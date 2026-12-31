@@ -132,11 +132,13 @@ func _ritual() -> Dictionary:
 	return PackLoader.new().load_pack(RITUAL)["pack"]
 
 
-## "One prompt": the real pack and wizard, with one prompt that has these entries.
+## "One prompt": the real pack and wizard, with one prompt that has these entries. Without
+## succession data, so that a death ends the game although Wren is the Heir.
 func _one_prompt(entries: Array) -> Dictionary:
 	var pack := _ritual()
 	pack["prompts"] = [{"number": 1, "entries": entries.map(
 			func(steps: Array) -> Dictionary: return {"text": "Text.", "steps": steps})}]
+	pack["succession"] = null
 	return pack
 
 

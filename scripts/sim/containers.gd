@@ -29,6 +29,30 @@ extends RefCounted
 ## How many containers may be active is the number of slots. It is part of the state,
 ## begins as the limit MAX_ACTIVE_CONTAINERS and can fall below it, while the limits
 ## never change (hub/specs/succession.md, section 6).
+##
+## A succession (hub/specs/succession.md, 5.4 to 5.6 and section 6) has actions of its
+## own. They return results like those above, and "error" with "wrong_state" while a
+## question is open. The caller does this, in this order:
+##   1. lose_relationships(), then start() with a create_entry step for each Encounter.
+##   2. ask_keep_project(): "skipped" if there is no active Project. Then start() with
+##      a create_entry step for the Experiment.
+##   3. ask_give_up(), again and again until it is "skipped": the containers fit then.
+##      Each time one container goes. too_many() says how many must still go.
+##   4. If the price is a slot: lose_slot(), then ask_give_up() as in 3. Whether the
+##      line can pay it or ends is for the caller to judge; lose_slot() only refuses,
+##      with "not_legal", to go below the limit MIN_LINE_SLOTS.
+## Nothing here remembers that a succession is on, and it is not in the saved data. The
+## caller says so with every call: from 1 until the succession is over, also after
+## from_data(), it gives true as the last argument, in_succession, of status(), start(),
+## question() and answer(). "new" is then always a legal place and there is always room.
+## "containers" and "entries" in a result are what that action or question changed;
+## the record says what became of them. lose_slot() adds "slots", how many are left.
+##
+## The questions of 2 to 4 belong to no step: "step" in the saved data is {} while one
+## is open, and the question has no "step_kind". The caller puts in "step_kind", which is
+## "succession" in every question of a succession (those of create_entry have their
+## own until then), and "succession_step", "number" and "total". "too_many" in
+## give_up_container comes from here.
 
 const PROJECT := "project"
 const RELATIONSHIP := "relationship"
@@ -61,7 +85,8 @@ var _over_reason := ""
 ## How many slots the line of wizards has now.
 var _slots: int
 
-# The step being carried out. _asking is the kind of the open question, or "".
+# The step being carried out. _asking is the kind of the open question, or "". While
+# it is a question of a succession that belongs to no step, _step is {}.
 var _asking := ""
 var _step: Dictionary = {}
 var _entry_kind := ""
@@ -162,7 +187,7 @@ func game_over_reason() -> String:
 
 
 ## "ready" or "skipped", judged from the record as it is now. Changes nothing.
-func status(step: Dictionary) -> String:
+func status(step: Dictionary, in_succession := false) -> String:
 	var entry_kind: String = step.get("entry_kind", "")
 	var ready := false
 	match step.get("kind", ""):
@@ -173,20 +198,33 @@ func status(step: Dictionary) -> String:
 		"move_entry":
 			ready = not _movable(step, []).is_empty()
 		"regain_entry":
-			ready = _has_room(entry_kind) and not _entries_in([LOST], entry_kind).is_empty()
+			ready = _has_room(entry_kind, in_succession) \
+					and not _entries_in([LOST], entry_kind).is_empty()
 		"lose_container":
 			ready = not _active_containers(step.get("container_kind", "")).is_empty()
 	return "ready" if ready else "skipped"
 
 
 ## Begins a step and returns its first question, or "skipped".
-func start(step: Dictionary) -> Dictionary:
+func start(step: Dictionary, in_succession := false) -> Dictionary:
 	if _over_reason != "":
 		return _error("game_over")
 	if _asking != "":
 		return _error("wrong_state")
 	if not step.get("kind", "") in STEP_KINDS:
 		return _error("bad_value")
+	_begin(step)
+	if status(step, in_succession) == "skipped":
+		return _finish("skipped")
+	match _step["kind"]:
+		"create_entry":
+			return _ask("choose_entry_kind" if _entry_kind == "" else "write_entry")
+		"lose_container":
+			return _ask("give_up_container")
+	return _ask("choose_entry")
+
+
+func _begin(step: Dictionary) -> void:
 	_step = step.duplicate(true)
 	_entry_kind = step.get("entry_kind", "")
 	_entry_id = ""
@@ -197,21 +235,80 @@ func start(step: Dictionary) -> Dictionary:
 	_changed_containers.clear()
 	_completed.clear()
 	_just_completed.clear()
-	if status(step) == "skipped":
+
+
+# --- A succession ---
+
+
+## Loses every active Relationship with its entries. Nothing can be saved, and the
+## game goes on.
+func lose_relationships() -> Dictionary:
+	var error := _idle_error()
+	if error != "":
+		return _error(error)
+	_begin({})
+	for id: String in _active_containers(RELATIONSHIP):
+		_lose(id)
+	return _finish("done")
+
+
+## Asks which active Project is kept, or is "skipped" if there is none. The answer
+## loses the others with their entries.
+func ask_keep_project() -> Dictionary:
+	var error := _idle_error()
+	if error != "":
+		return _error(error)
+	_begin({})
+	if _active_containers(PROJECT).is_empty():
 		return _finish("skipped")
-	match _step["kind"]:
-		"create_entry":
-			return _ask("choose_entry_kind" if _entry_kind == "" else "write_entry")
-		"lose_container":
-			return _ask("give_up_container")
-	return _ask("choose_entry")
+	return _ask("keep_project")
+
+
+## Takes one slot from the line, for good.
+func lose_slot() -> Dictionary:
+	var error := _idle_error()
+	if error != "":
+		return _error(error)
+	if _slots <= _limits.get("MIN_LINE_SLOTS", Balance.MIN_LINE_SLOTS):
+		return _error("not_legal")
+	_begin({})
+	_slots -= 1
+	var result := _finish("done")
+	result["slots"] = _slots
+	return result
+
+
+## How many containers must still be given up until the rest fit in the slots.
+func too_many() -> int:
+	return maxi(slots_used() - _slots, 0)
+
+
+## Asks for one container to give up, or is "skipped" if they all fit.
+func ask_give_up() -> Dictionary:
+	var error := _idle_error()
+	if error != "":
+		return _error(error)
+	_begin({})
+	return _finish("skipped") if too_many() == 0 else _ask("give_up_container")
+
+
+func _idle_error() -> String:
+	if _over_reason != "":
+		return "game_over"
+	return "" if _asking == "" else "wrong_state"
+
+
+# --- Questions and answers ---
 
 
 ## The open question with its options worked out afresh, or {} if none is open.
-func question() -> Dictionary:
+func question(in_succession := false) -> Dictionary:
 	if _asking == "":
 		return {}
-	var asked := {"kind": _asking, "step_kind": _step["kind"], "options": _options()}
+	var asked := {"kind": _asking}
+	if not _step.is_empty():
+		asked["step_kind"] = _step["kind"]
+	asked["options"] = _options(in_succession)
 	match _asking:
 		"write_entry":
 			asked["entry_kind"] = _entry_kind
@@ -219,9 +316,11 @@ func question() -> Dictionary:
 			var last := _active_containers(RELATIONSHIP).size() == 1
 			asked["options"] = _options().map(func(id: String) -> Dictionary:
 				return {"id": id, "ends_game": last and _containers[id]["kind"] == RELATIONSHIP})
-			asked["no_room"] = _step["kind"] == "create_entry"
+			asked["no_room"] = _step.get("kind", "") == "create_entry"
 			if asked["no_room"]:
 				asked["entry_id"] = _entry_id
+			if _step.is_empty():
+				asked["too_many"] = too_many()
 		"save_entry":
 			asked["container_id"] = _giving_up
 		"drop_archived":
@@ -235,22 +334,23 @@ func question() -> Dictionary:
 
 
 ## Answers the open question.
-func answer(value: Variant) -> Dictionary:
+func answer(value: Variant, in_succession := false) -> Dictionary:
 	if _over_reason != "":
 		return _error("game_over")
 	if _asking == "":
 		return _error("wrong_state")
 	if _asking == "write_entry":
-		return _answer_text(value)
+		return _answer_text(value, in_succession)
 
 	var option: Variant = value
 	var new_name: Variant = ""
-	if value is Dictionary:
+	# The questions that belong to no step never offer a new container.
+	if value is Dictionary and not _step.is_empty():
 		option = value.get("option")
 		new_name = value.get("name", "")
 	if not (option is String and new_name is String):
 		return _error("bad_value")
-	if not option in _options():
+	if not option in _options(in_succession):
 		var known: bool = option in OPTION_WORDS or _containers.has(option) or _entries.has(option)
 		return _error("not_legal" if known else "unknown_id")
 
@@ -266,6 +366,11 @@ func answer(value: Variant) -> Dictionary:
 		"choose_entry_kind":
 			_entry_kind = option
 			return _ask("write_entry")
+		"keep_project":
+			for id: String in _active_containers(PROJECT):
+				if id != option:
+					_lose(id)
+			return _finish("done")
 		"give_up_container":
 			_giving_up = option
 			if _containers[option]["entries"].is_empty():
@@ -281,11 +386,11 @@ func answer(value: Variant) -> Dictionary:
 		"drop_archived":
 			return _give_up("", "") if option == NONE else _give_up(_saving, option)
 		"choose_entry":
-			return _answer_entry(option)
+			return _answer_entry(option, in_succession)
 	return _answer_place(option, new_name)
 
 
-func _answer_text(value: Variant) -> Dictionary:
+func _answer_text(value: Variant, in_succession: bool) -> Dictionary:
 	if not value is String:
 		return _error("bad_value")
 	var text: String = value.strip_edges()
@@ -297,10 +402,12 @@ func _answer_text(value: Variant) -> Dictionary:
 	_entry_id = _new_id(_entry_kind)
 	_add_entry(_entry_id, text, _entry_kind, PENDING, "")
 	_mark(_changed_entries, _entry_id)
-	return _ask("place_entry" if _has_room(_entry_kind) else "give_up_container")
+	if _has_room(_entry_kind, in_succession):
+		return _ask("place_entry", in_succession)
+	return _ask("give_up_container")
 
 
-func _answer_entry(option: String) -> Dictionary:
+func _answer_entry(option: String, in_succession: bool) -> Dictionary:
 	if option == NONE:
 		return _finish("skipped" if _moved.is_empty() else "done")
 	if _step["kind"] == "lose_entry":
@@ -309,7 +416,7 @@ func _answer_entry(option: String) -> Dictionary:
 		_mark(_changed_entries, option)
 		return _finish("done")
 	_entry_id = option
-	return _ask("place_entry")
+	return _ask("place_entry", in_succession)
 
 
 func _answer_place(option: String, new_name: String) -> Dictionary:
@@ -351,21 +458,27 @@ func _give_up(saved: String, dropped: String) -> Dictionary:
 		_archive.erase(dropped)
 		_entries[dropped]["state"] = LOST
 		_mark(_changed_entries, dropped)
-	for id: String in container["entries"]:
-		_entries[id]["state"] = ARCHIVED if id == saved else LOST
-		_mark(_changed_entries, id)
+	_lose(_giving_up, saved)
 	if saved != "":
 		_archive.append(saved)
-	container["entries"].clear()
-	container["state"] = LOST
-	_mark(_changed_containers, _giving_up)
 
 	if container["kind"] == RELATIONSHIP and _active_containers(RELATIONSHIP).is_empty():
 		_over_reason = LAST_RELATIONSHIP_LOST
 		return _finish("game_over")
-	if _step["kind"] == "create_entry":
+	if _step.get("kind", "") == "create_entry":
 		return _ask("place_entry")
 	return _finish("done")
+
+
+## Loses a container with its entries, but for the one that is saved.
+func _lose(container_id: String, saved: String = "") -> void:
+	var container: Dictionary = _containers[container_id]
+	for id: String in container["entries"]:
+		_entries[id]["state"] = ARCHIVED if id == saved else LOST
+		_mark(_changed_entries, id)
+	container["entries"].clear()
+	container["state"] = LOST
+	_mark(_changed_containers, container_id)
 
 
 ## Removes an entry from its active container or the Archive, if it is in one.
@@ -379,13 +492,18 @@ func _take_out(entry_id: String) -> void:
 
 
 ## The legal options of the open question, as plain texts.
-func _options() -> Array[String]:
+func _options(in_succession := false) -> Array[String]:
 	var options: Array[String] = []
 	match _asking:
 		"choose_entry_kind":
 			options = [EXPERIMENT, ENCOUNTER]
+		"keep_project":
+			options = _active_containers(PROJECT)
 		"give_up_container":
 			options = _active_containers(_step.get("container_kind", ""))
+			var relationships := _active_containers(RELATIONSHIP)
+			if _step.is_empty() and relationships.size() == 1:
+				options.erase(relationships[0])
 		"save_entry":
 			for id: String in _entries:
 				if id in _containers[_giving_up]["entries"]:
@@ -409,7 +527,7 @@ func _options() -> Array[String]:
 				options = _move_targets(_entry_id)
 			else:
 				options = _with_space(_entries[_entry_id]["kind"])
-				if _slot_is_free():
+				if _slot_is_free(in_succession):
 					options.append(NEW)
 	return options
 
@@ -429,12 +547,13 @@ func _moves_left() -> int:
 	return int(_step.get("up_to", 1)) - _moved.size()
 
 
-func _has_room(entry_kind: String) -> bool:
-	return _slot_is_free() or not _with_space(entry_kind).is_empty()
+func _has_room(entry_kind: String, in_succession: bool) -> bool:
+	return _slot_is_free(in_succession) or not _with_space(entry_kind).is_empty()
 
 
-func _slot_is_free() -> bool:
-	return slots_used() < _slots
+## In a succession the slots are not looked at when an entry is placed.
+func _slot_is_free(in_succession: bool) -> bool:
+	return in_succession or slots_used() < _slots
 
 
 func _has_space(container: Dictionary) -> bool:
@@ -503,10 +622,10 @@ func _mark(list: Array[String], id: String) -> void:
 		list.append(id)
 
 
-func _ask(kind: String) -> Dictionary:
+func _ask(kind: String, in_succession := false) -> Dictionary:
 	_asking = kind
 	var result := _result("question")
-	result["question"] = question()
+	result["question"] = question(in_succession)
 	return result
 
 

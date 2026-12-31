@@ -7,6 +7,23 @@ extends ScrollContainer
 ## Each show_... call replaces everything in the area and puts the focus on the
 ## first control. The controls have the names of section 13.1, and the parts above them
 ## those of 23.4.
+##
+## In a succession, that is while the open request has the step_kind "succession" (23.4),
+## the screen of play must do this after each accepted answer, and after "Continue":
+##   1. SuccessionArea.show_succession(), and see that it is visible
+##   2. show_request(happened, request, words, limits, text, true), with
+##        happened  SuccessionWording.event_lines() of the last action
+##        words     SuccessionWording.request_words()
+##        text      SuccessionWording.opening_text() of the request and the pack's text
+##   3. link Tab through controls() and what follows them
+##   4. on the next frame scroll_to_question(), once for each question. Before that
+##      frame the sizes are not settled
+## After a refused answer only show_error(), and on the next frame scroll_to_error().
+## scroll_to_question() would scroll away from what the player was doing.
+##
+## Such a question also scrolls differently later: a control that gets the focus is
+## scrolled into view, or its top if it is taller than the area (23.2). Every other
+## question follows the focus as a ScrollContainer does.
 
 signal roll_pressed
 signal age_pressed
@@ -20,6 +37,9 @@ signal end_confirmed(answer: Variant)
 
 const NOBODY := "none"
 const OUTLINE_ROOM := 4
+## How much of the first option is seen when a question of a succession opens, if the
+## option is taller.
+const OPTION_TOP := 80.0
 const ERROR_COLOR := Color(1.0, 0.65, 0.6)
 
 const _TYPES := {"mundane": "Mundane", "magical": "Magical"}
@@ -102,7 +122,7 @@ func show_request(happened: Array[String], request: Dictionary, words: Dictionar
 		"place_entry":
 			if words["button"] != "":
 				_add_new_container_form(words)
-	_finish()
+	_finish(request["step_kind"] == "succession")
 
 
 func show_end_warning(container_name: String, answer: Variant) -> void:
@@ -121,10 +141,31 @@ func show_error(text: String) -> void:
 	_error_line.text = text
 
 
+## For a question of a succession that has just opened (23.2): scrolls to the top, and
+## then no further than needed to show the first control, a box or an option whole, or
+## OPTION_TOP of a taller option. Sizes must be settled: call it on the frame after
+## show_request(), when process_frame is emitted, and not in the same call.
+func scroll_to_question() -> void:
+	if _controls.is_empty():
+		return
+	var first := _controls[0]
+	scroll_vertical = 0
+	_scroll_into_view(first, OPTION_TOP if first is Button else INF)
+
+
 ## Shows the error line, if it says anything. Sizes must be settled.
 func scroll_to_error() -> void:
 	if _error_line != null and _error_line.text != "":
 		UiParts.scroll_to(self, _error_line)
+
+
+## As UiParts.scroll_to(), but with a height only that much of the control's top must be
+## seen. It is also right just after the area was scrolled: the content moves later than
+## scroll_vertical changes, so the place is measured inside the content.
+func _scroll_into_view(shown: Control, height: float = INF) -> void:
+	var top := int(shown.global_position.y - get_child(0).global_position.y)
+	var bottom := top + int(ceilf(minf(shown.size.y, height)))
+	scroll_vertical = mini(maxi(scroll_vertical, bottom - int(size.y)), top)
 
 
 # --- Building ---
@@ -135,14 +176,20 @@ func _begin(happened: Array[String]) -> void:
 	_add_lines("HappenedLines", happened.map(Wording.text_line))
 
 
-func _finish() -> void:
+func _finish(in_succession: bool = false) -> void:
 	_error_line = UiParts.line("")
 	_error_line.name = "ErrorLine"
 	_error_line.add_theme_color_override("font_color", ERROR_COLOR)
 	_content.add_child(_error_line)
 	_controls[0].grab_focus()
 	scroll_vertical = 0
-	follow_focus = true
+	if in_succession:
+		# Godot shows the middle or the end of an option taller than the area, if the focus
+		# comes to it from below.
+		for control: Control in _controls:
+			control.focus_entered.connect(_scroll_into_view.bind(control))
+	else:
+		follow_focus = true
 
 
 func _add_named(made: Control, node_name: String) -> void:

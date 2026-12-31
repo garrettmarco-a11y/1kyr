@@ -6,6 +6,7 @@ extends RefCounted
 ## is decided here.
 ##
 ##   standing_lines        what stands with every question: who died, how, who now
+##   opening_text          the pack's text, with the first question only
 ##   event_lines           what the last answer changed, in place of Wording's
 ##   request_words         a question of a succession, in the form of Wording's
 ##   heir_note, heir_line  the Heir: under the tick box, and on the sheet
@@ -45,20 +46,21 @@ const _LAST_RELATIONSHIP := "Your last Relationship stays."
 # --- With every question (10.1) ---
 
 
-## Who died, how, who the player is now and which step this is, in that order. With
-## the first question also pack_text, the "text" of the pack's succession data.
-static func standing_lines(line: Array, request: Dictionary, pack_text: String) -> Array[String]:
+## Who died, how, who the player is now and which step this is: four lines, in that order.
+static func standing_lines(line: Array, request: Dictionary) -> Array[String]:
 	var died: Dictionary = line[-2]
-	var lines: Array[String] = [
+	return [
 		"%s has died." % wizard_name(died, true),
 		_death_line(died["death"]),
 		"You are now %s." % wizard_name(line[-1]),
 		step_line(request["succession_step"]),
 	]
-	var is_first: bool = request["kind"] == "create_trait" and request["number"] == 1
-	if is_first and pack_text != "":
-		lines.append(pack_text)
-	return lines
+
+
+## pack_text, the "text" of the pack's succession data, at the first question of a
+## succession, and "" at every other.
+static func opening_text(request: Dictionary, pack_text: String) -> String:
+	return pack_text if request["succession_step"] == 2 and request["number"] == 1 else ""
 
 
 ## "Succession, step 2 of 5: Skills". step counts from 1.
@@ -196,9 +198,10 @@ static func request_words(request: Dictionary, record: Dictionary, limits: Dicti
 			var slots: int = record["slots"]
 			words["question"] = ("The line has %s, and %d Projects and Relationships. Give one up."
 					% [Wording.slots_text(slots), slots + request["too_many"]])
-			var relationships := _active(record).filter(func(container: Dictionary) -> bool:
-				return container["kind"] == "relationship")
-			if relationships.size() == 1:
+			var offered: Array = request["options"].map(
+					func(option: Dictionary) -> String: return option["id"])
+			if _active(record).any(func(container: Dictionary) -> bool:
+					return container["kind"] == "relationship" and not container["id"] in offered):
 				_add_line(words, _LAST_RELATIONSHIP)
 	return words
 

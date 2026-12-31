@@ -3,13 +3,14 @@ extends RefCounted
 ## own, and coming back to the practice game. Case numbers are those of
 ## hub/specs/practice-pack.md, section 10.
 ##
-## The practice game is played only through its first prompt: "play to the end" and "Start
-## over" of case 27 wait until a succession can be played on the screen.
+## Case 27 plays the practice game to its end. More whole practice games are in
+## test_practice_game.gd.
 
 const Shared := preload("res://tests/test_play_screen.gd")
 const Start := preload("res://tests/test_start_screen.gd")
 const Files := preload("res://tests/test_save_files.gd")
 const Option := preload("res://tests/test_practice_option.gd")
+const Whole := preload("res://tests/test_practice_game.gd")
 const PRACTICE := Option.PRACTICE
 
 var _script_errors := Shared.Errors.new()
@@ -37,18 +38,46 @@ static func data_bytes(data: Shared.Folder, path: String) -> PackedByteArray:
 	return FileAccess.get_file_as_bytes(data.path.path_join(path))
 
 
-## Case 27 as far as it goes now, and then case 30.
+## Case 27, and then case 30.
 func test_case_27_and_30_a_practice_game_beside_a_real_one() -> String:
 	var seen := {}
 	var data := _real_game(seen)
 	var before: Dictionary = Option.below(data, "saves")
+	var p := Whole.Practice.new(data)
+	_starts_beside_the_real_game(p, before)
+	p.turns(1, 5)
+	p.ends_as_case_7()
+	var old := data_bytes(data, "practice-saves/game.sav")
+	p.press("StartOverButton")
+	p.eq("the finished game", p.text("ContinueLine"),
+			"Ona. This game is over. Open it to read what you wrote.")
+	_puts_aside_and_starts_another(p, before, old)
+	return _case_30(p, data, seen)
+
+
+## The same when the practice game is closed after its first prompt, and put aside then.
+func test_case_27_and_30_with_an_unfinished_practice_game() -> String:
+	var seen := {}
+	var data := _real_game(seen)
+	var before: Dictionary = Option.below(data, "saves")
 	var p := Option.open(PRACTICE, data)
-	p.eq("files of the real game", before.keys(), ["game.sav", "game.sav.new", "old-game-1.sav"])
-	p.eq("no saved practice game", Start.shown(p), ["StartHeading", "PracticeLine", "ReadyMadeButton"])
-	p.press("ReadyMadeButton")
+	_starts_beside_the_real_game(p, before)
 	Option.answer_first_prompt(p)
 	var old := data_bytes(data, "practice-saves/game.sav")
 	p = Option.again(p, PRACTICE)
+	_puts_aside_and_starts_another(p, before, old)
+	return _case_30(p, data, seen)
+
+
+func _starts_beside_the_real_game(p: Shared.Play, before: Dictionary) -> void:
+	p.eq("files of the real game", before.keys(), ["game.sav", "game.sav.new", "old-game-1.sav"])
+	p.eq("no saved practice game", Start.shown(p), ["StartHeading", "PracticeLine", "ReadyMadeButton"])
+	p.press("ReadyMadeButton")
+
+
+## From the start screen, and then the scene is freed. old is the save of the old game.
+func _puts_aside_and_starts_another(p: Shared.Play, before: Dictionary, old: PackedByteArray) -> void:
+	var data := p.disk
 	p.eq("offered", p.node("ContinueButton") != null, true)
 	p.press("ReadyMadeButton")
 	p.press("PutAsideButton")
@@ -61,10 +90,12 @@ func test_case_27_and_30_a_practice_game_beside_a_real_one() -> String:
 	p.eq("old practice game", data_bytes(data, "practice-saves/old-game-1.sav"), old)
 	p.eq("folders", DirAccess.get_directories_at(data.path).size(), 2)
 
-	# Case 30
+
+## Case 30: the real game after practice, which is over by then. seen is from _real_game().
+func _case_30(practised: Shared.Play, data: Shared.Folder, seen: Dictionary) -> String:
 	var practice: Dictionary = Option.below(data, "practice-saves")
 	var real := Option.open([], data, {}, 99)
-	real.problems = p.problems
+	real.problems = practised.problems
 	real.press("ContinueButton")
 	real.eq("the real game", real.visible(), seen["screen"])
 	real.eq("its record", real.screen.game.record(), seen["record"])

@@ -650,9 +650,10 @@ func _succession_skills(value: Variant, place: String) -> Dictionary:
 		return {}
 	var data: Dictionary = value
 	_check_fields(data, place, ["ask"], ["text"])
-	var skills := {"text": _guidance(data, place)}
+	var skills := {}
 	if data.has("ask"):
 		skills["ask"] = _ask(data["ask"], place, "skills")
+	skills["text"] = _guidance(data, place)
 	return skills
 
 

@@ -24,6 +24,9 @@ extends RefCounted
 ## Traits.from_data() makes a Traits from it that goes on the same
 ## (save-and-resume.md, 2.6).
 ##
+## A Character who became the wizard has `became_wizard` true and is no longer living,
+## though `alive` stays true (hub/specs/succession.md, section 3).
+##
 ## Everything passed in is copied and everything handed out is a copy.
 
 const TYPES := ["mundane", "magical"]
@@ -354,6 +357,7 @@ func _new_trait(kind: String, id: String, fields: Dictionary) -> Dictionary:
 			made["alive"] = true
 			made["death_cause"] = ""
 			made["is_heir"] = fields.get("is_heir", false)
+			made["became_wizard"] = false
 	return made
 
 
@@ -404,11 +408,11 @@ func _is_checked(item: Dictionary) -> bool:
 
 
 func _is_living(character: Dictionary) -> bool:
-	return character["alive"]
+	return character["alive"] and not character["became_wizard"]
 
 
 func _may_die_of_age(character: Dictionary) -> bool:
-	return character["alive"] and character["type"] == "mundane"
+	return _is_living(character) and character["type"] == "mundane"
 
 
 func _ids(items: Array) -> Array:

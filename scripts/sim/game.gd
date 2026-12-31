@@ -26,15 +26,21 @@ extends RefCounted
 ## may follow, and an empty one means the same as leaving it out:
 ##   wizard          played in place of pack["wizard"], with the same fields
 ##   starting_lines  what the history begins with (wizard-creation.md, 9.4). They
-##                   are not counted, so the first line written in play has turn 1
+##                   are not counted, so the first line written in play has turn 1.
+##                   Each is given to the first wizard: "wizard" 1
 ##   limits          numbers keyed by the constant names of Balance. One left out
 ##                   has Balance's value; one the game does not use is only kept
 ## wizard() and limits() hand back what the game plays with.
 ##
+## The line: line() hands out every wizard of this game in order, as in section 3 of
+## hub/specs/succession.md. The last is the one playing. For now it holds one wizard,
+## and a death ends the game: no Heir takes over yet, and the succession in the state
+## is always {}.
+##
 ## Saving: to_data() hands out the whole state between two actions as plain data,
-## the object "game" of save-and-resume.md, 2.4. It holds only dictionaries, lists,
-## text, ints, true and false. Game.from_data(pack, rng, wizard, limits, data) makes
-## a game from it that goes on exactly like the first. Numbers that were in a file
+## the object "game" of save-and-resume.md, 2.4, with the fields of succession.md, 9.1.
+## It holds only dictionaries, lists, text, ints, true and false.
+## Game.from_data(pack, rng, wizard, limits, data) makes a game from it that goes on exactly like the first. Numbers that were in a file
 ## must be ints again before that, and the data is trusted, not checked. The pack,
 ## wizard, limits, and the generator's seed and state are the caller's to keep.
 ##
@@ -75,6 +81,7 @@ const _DEFAULT_LIMITS := {
 	"TRAIT_NAME_MIN_LENGTH": Balance.TRAIT_NAME_MIN_LENGTH,
 	"TRAIT_NAME_MAX_LENGTH": Balance.TRAIT_NAME_MAX_LENGTH,
 	"MAX_ACTIVE_CONTAINERS": Balance.MAX_ACTIVE_CONTAINERS,
+	"MIN_LINE_SLOTS": Balance.MIN_LINE_SLOTS,
 	"MAX_ENTRIES_PER_CONTAINER": Balance.MAX_ENTRIES_PER_CONTAINER,
 	"MAX_ARCHIVE_ENTRIES": Balance.MAX_ARCHIVE_ENTRIES,
 	"COMPLETION_UNCHECKS": Balance.COMPLETION_UNCHECKS,
@@ -102,7 +109,9 @@ var _state := READY_TO_ROLL
 var _request := {}
 var _count := 0
 var _history := []
-var _ending := {}  # the summary without its history and record
+var _line := []  # every wizard, in order; the last is playing
+var _succession := {}  # the one going on; always {} for now
+var _ending := {}  # the summary without its history, record and line
 var _events := []
 
 # The visit to a prompt entry.
@@ -112,6 +121,7 @@ var _closing := false
 var _entry_created := false
 var _project_completed := false
 var _magical_character_killed := false
+var _margin_ignored := 0  # what successions did to it (succession.md, 2.4); 0 for now
 
 ## The step lists being run, outermost first. The first belongs to the prompt
 ## entry and the others to a choice, optional or condition. Each holds "step" (the
@@ -139,7 +149,10 @@ func _init(pack: Dictionary, rng: RandomNumberGenerator, wizard: Dictionary = {}
 	_prompt_limit = pack["prompt_limit"]
 	_wizard = (pack["wizard"] if wizard.is_empty() else wizard).duplicate(true)
 	_limits = limits.merged(_DEFAULT_LIMITS)
+	_line = [{"name": _wizard.get("name", ""), "character_id": "", "death": {}}]
 	_history = starting_lines.duplicate(true)
+	for written: Dictionary in _history:
+		written["wizard"] = 1
 	_traits = Traits.new(_limits, _wizard)
 	_containers = Containers.new(_limits, _wizard["relationships"], _wizard["projects"])
 	_movement = Movement.new(_entry_counts(), _wraps, rng, _limits)
@@ -160,6 +173,8 @@ func _take(data: Dictionary) -> void:
 	_request = data["request"]
 	_count = data["count"]
 	_history = data["history"]
+	_line = data["line"]
+	_succession = data["succession"]
 	_ending = data["ending"]
 	var visit: Dictionary = data["visit"]
 	_entry = visit["entry"]
@@ -168,6 +183,7 @@ func _take(data: Dictionary) -> void:
 	_entry_created = visit["entry_created"]
 	_project_completed = visit["project_completed"]
 	_magical_character_killed = visit["magical_character_killed"]
+	_margin_ignored = visit["margin_ignored"]
 	# A list that comes from a file is untyped, and assign() takes it all the same.
 	_lists.assign(data["lists"])
 	_step = data["step"]
@@ -198,7 +214,8 @@ func request() -> Dictionary:
 	return _request.duplicate(true)
 
 
-## Every trait, container and entry in every state, and the Archive.
+## Every trait, container and entry in every state, the Archive, and how many slots
+## the line has.
 func record() -> Dictionary:
 	var all := {"traits": _traits.all_traits()}
 	all.merge(_containers.record())
@@ -220,6 +237,13 @@ func history() -> Array:
 	return _history.duplicate(true)
 
 
+## Every wizard of this game, in order: "name" ("" if the first has none),
+## "character_id" ("" for the first) and "death". That is {} for a wizard who has not
+## died, or else "reason", "cause", "prompt", "entry" and "turn".
+func line() -> Array:
+	return _line.duplicate(true)
+
+
 ## The ids of the Characters who can be declared dead of age now. Empty unless
 ## the state is "ready_to_roll".
 func can_die_of_age() -> Array:
@@ -230,7 +254,8 @@ func can_die_of_age() -> Array:
 func summary() -> Dictionary:
 	if _ending.is_empty():
 		return {}
-	return _ending.duplicate(true).merged({"history": history(), "record": record()})
+	return _ending.duplicate(true).merged(
+			{"history": history(), "record": record(), "line": line()})
 
 
 ## The wizard the game started from, whole.
@@ -251,6 +276,8 @@ func to_data() -> Dictionary:
 		"request": request(),
 		"count": _count,
 		"history": history(),
+		"line": line(),
+		"succession": _succession.duplicate(true),
 		"ending": _ending.duplicate(true),
 		"visit": {
 			"entry": _entry,
@@ -259,6 +286,7 @@ func to_data() -> Dictionary:
 			"entry_created": _entry_created,
 			"project_completed": _project_completed,
 			"magical_character_killed": _magical_character_killed,
+			"margin_ignored": _margin_ignored,
 		},
 		"lists": _lists.duplicate(true),
 		"step": _step.duplicate(true),
@@ -359,6 +387,7 @@ func _visit(rolled: Dictionary) -> Dictionary:
 		_entry_created = false
 		_project_completed = false
 		_magical_character_killed = false
+		_margin_ignored = 0
 		var prompt: Dictionary = _prompts[rolled["prompt"] - Movement.FIRST_PROMPT]
 		_open_list({}, prompt["entries"][_entry - 1]["steps"])
 		_run()
@@ -401,6 +430,18 @@ func _finish_visit() -> void:
 		_end(PROMPT_LIMIT)
 	else:
 		_state = READY_TO_ROLL
+
+
+## The wizard playing has died of a cost that nothing can pay, which ends the game.
+func _die_unpaid(cause: Dictionary) -> void:
+	_line.back()["death"] = {
+		"reason": UNPAID_COST,
+		"cause": cause.duplicate(true),
+		"prompt": marker(),
+		"entry": _entry,
+		"turn": _count + 1,
+	}
+	_end(UNPAID_COST, cause)
 
 
 ## Ends the game. cause is only for a death by cost.
@@ -556,7 +597,7 @@ func _ask_pick(list: Dictionary) -> void:
 	if not options.is_empty():
 		_ask("choose_option", step["kind"], options, {"picks_left": list["picks_left"]})
 	elif _status(step) == "death":
-		_end(UNPAID_COST, {
+		_die_unpaid({
 			"reason": UNPAID_COST, "step_kind": step["kind"], "filters": {},
 			"costs": _written_costs(step),
 		})
@@ -670,7 +711,7 @@ func _follow_traits(result: Dictionary) -> String:
 	_request = {}
 	match result["result"]:
 		"death":
-			_end(UNPAID_COST, result["cause"])
+			_die_unpaid(result["cause"])
 		"skipped":
 			_report(_step, "skipped", _asked)
 		"done":
@@ -767,6 +808,7 @@ func _add_history_line() -> void:
 		"id": written["id"],
 		"kind": written["kind"],
 		"text": written["text"],
+		"wizard": _line.size(),
 	})
 
 

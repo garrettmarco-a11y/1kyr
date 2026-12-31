@@ -6,8 +6,10 @@ extends RefCounted
 ##
 ## load_pack() returns {"pack": ..., "errors": [...]}: either a pack and no
 ## errors, or null and every error found. A pack is plain data:
-##   {name, wraps, prompt_limit, prompts: [...], wizard: {...}, creation: {steps: [...]}}
-## creation is null if the folder has no creation.json.
+##   {name, wraps, prompt_limit, prompts: [...], wizard: {...}, creation: {steps: [...]},
+##    succession: null}
+## creation is null if the folder has no creation.json. succession is always null for
+## now: succession.json (hub/specs/succession.md, section 4) is not read yet.
 ## An error is {file, place, code, message}; describe_error() makes it one line.
 ## The rules read the pack and never change it: copy the wizard for a new game.
 
@@ -90,6 +92,7 @@ func load_pack(folder: String) -> Dictionary:
 	pack["wizard"] = _load_file(folder, WIZARD_FILE, _wizard)
 	pack["creation"] = _load_file(folder, CREATION_FILE, _creation) \
 			if _is_there(folder.path_join(CREATION_FILE)) else null
+	pack["succession"] = null
 	return {"pack": pack if _errors.is_empty() else null, "errors": _errors}
 
 

@@ -341,6 +341,7 @@ func test_case_17_no_entries_left() -> String:
 	p.eq("summary", p.g.summary(), {
 		"reason": "no_entries_left", "cause": {}, "prompt": 0, "entry": 0, "count": 22,
 		"history": [], "record": p.g.record(),
+		"line": [{"name": "", "character_id": "", "death": {}}],
 	})
 	return p.finish()
 
@@ -530,7 +531,7 @@ func test_case_37_empty_text() -> String:
 	p.say("  It is quiet. ")
 	p.eq("history", p.g.history(), [{
 		"turn": 1, "prompt": 1, "entry": 1, "id": "encounter_1", "kind": "encounter",
-		"text": "It is quiet.",
+		"text": "It is quiet.", "wizard": 1,
 	}])
 	return p.finish()
 
@@ -1112,9 +1113,14 @@ func test_case_67_death_part_way() -> String:
 		"prompt": 1, "entry": 1, "count": 3,
 		"history": [{
 			"turn": 4, "prompt": 1, "entry": 1, "id": "encounter_1", "kind": "encounter",
-			"text": "One.",
+			"text": "One.", "wizard": 1,
 		}],
 		"record": p.g.record(),
+		"line": [{"name": "", "character_id": "", "death": {
+			"reason": "unpaid_cost",
+			"cause": {"reason": "unpaid_cost", "step_kind": "lose_resource", "filters": {}},
+			"prompt": 1, "entry": 1, "turn": 4,
+		}}],
 	})
 	return p.finish()
 
@@ -1463,7 +1469,8 @@ func test_every_event_of_a_turn() -> String:
 
 func test_forms_of_results_and_the_record() -> String:
 	var p := _play([CHECK, GAIN_TRADITION], ["sm", "rm"])
-	p.eq("keys of the record", p.g.record().keys(), ["traits", "containers", "entries", "archive"])
+	p.eq("keys of the record", p.g.record().keys(),
+			["traits", "containers", "entries", "archive", "slots"])
 	p.eq("traits", p.g.record()["traits"], p.g._traits.all_traits())
 	var result: Dictionary = p.g.roll_known(5, 5)
 	p.eq("keys after a roll", result.keys(), ["error", "events", "roll"])

@@ -1,7 +1,9 @@
 extends RefCounted
 ## Data that does not fit: every field of hub/specs/save-and-resume.md, 2.2 to 2.8,
-## taken out, given another type or joined by an unknown one, and every other rule
-## of 8.2, each on its own. That real data fits is in test_save_check.gd.
+## and of hub/specs/succession.md, 9.1, that a game has outside a succession, taken
+## out, given another type or joined by an unknown one, and every other rule of 8.2,
+## each on its own. That real data fits is in test_save_check.gd; a succession in
+## progress is in test_save_check_succession.gd.
 
 const Real := preload("res://tests/test_save_check.gd")
 const Shared := preload("res://tests/test_game.gd")
@@ -23,7 +25,7 @@ const FIELDS := {
 	},
 	"pack": {
 		"name": "text", "wraps": "bool", "prompt_limit": "number null", "prompts": "list",
-		"wizard": "object", "creation": "object null",
+		"wizard": "object", "creation": "object null", "succession": "object null",
 	},
 	"limits": {
 		"TRAIT_NAME_MIN_LENGTH": "number", "TRAIT_NAME_MAX_LENGTH": "number",
@@ -33,21 +35,28 @@ const FIELDS := {
 		"ENTRY_TEXT_MIN_LENGTH": "number", "ENTRY_TEXT_MAX_LENGTH": "number",
 		"CONCEPT_MIN_LENGTH": "number", "CONCEPT_MAX_LENGTH": "number",
 		"FORWARD_DIE_SIDES": "number", "BACK_DIE_SIDES": "number",
+		"MIN_LINE_SLOTS": "number",
 	},
 	"random": {"seed": "text", "state": "text"},
 	"game": {
 		"state": "text", "request": "object", "count": "number", "history": "list",
 		"ending": "object", "visit": "object", "lists": "list", "step": "object",
 		"asked": "bool", "completion": "object", "movement": "object", "traits": "object",
-		"containers": "object",
+		"containers": "object", "line": "list", "succession": "object",
 	},
 	"visit": {
 		"entry": "number", "position": "number", "closing": "bool", "entry_created": "bool",
 		"project_completed": "bool", "magical_character_killed": "bool",
+		"margin_ignored": "number",
 	},
 	"history line": {
 		"turn": "number", "prompt": "number", "entry": "number", "id": "text", "kind": "text",
-		"text": "text",
+		"text": "text", "wizard": "number",
+	},
+	"wizard of the line": {"name": "text", "character_id": "text", "death": "object"},
+	"death": {
+		"reason": "text", "cause": "object", "prompt": "number", "entry": "number",
+		"turn": "number",
 	},
 	"ending": {
 		"reason": "text", "cause": "object", "prompt": "number", "entry": "number",
@@ -78,12 +87,14 @@ const FIELDS := {
 	"character": {
 		"id": "text", "name": "text", "kind": "text", "type": "text", "disposition": "text",
 		"alive": "bool", "death_cause": "text", "is_heir": "bool",
+		"became_wizard": "bool",
 	},
 	"containers": {
 		"containers": "list", "entries": "list", "archive": "list", "over_reason": "text",
 		"asking": "text", "step": "object", "entry_kind": "text", "entry_id": "text",
 		"giving_up": "text", "saving": "text", "moved": "list", "changed_entries": "list",
 		"changed_containers": "list", "completed": "list", "just_completed": "list",
+		"slots": "number",
 	},
 	"container": {
 		"id": "text", "name": "text", "kind": "text", "entries": "list", "state": "text",
@@ -135,6 +146,8 @@ func _objects() -> Dictionary:
 		"game": [_playing, game], "visit": [_playing, game["visit"]],
 		"history line": [_playing, game["history"][0]],
 		"ending": [_ended, _ended["game"]["ending"]],
+		"wizard of the line": [_playing, game["line"][0]],
+		"death": [_ended, _ended["game"]["line"][0]["death"]],
 		"step list": [_playing, game["lists"][0]],
 		"completion": [_playing, game["completion"]],
 		"movement": [_playing, game["movement"]], "traits": [_playing, game["traits"]],

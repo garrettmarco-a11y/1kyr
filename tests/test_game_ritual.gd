@@ -65,6 +65,7 @@ func test_example_12_1_prompt_1_first_entry() -> String:
 	p.eq("history", p.g.history(), [{
 		"turn": 1, "prompt": 1, "entry": 1, "id": "encounter_1", "kind": "encounter",
 		"text": "I tell the firemen it was the boiler; Marcus drives me to the funeral.",
+		"wizard": 1,
 	}])
 	p.asks("place_entry", ["family", "the_office", "new"], {"step": 4})
 	p.say("the_office")

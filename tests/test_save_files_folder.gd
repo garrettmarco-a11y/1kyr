@@ -94,7 +94,7 @@ func test_case_63_newer_version_beside_a_good_save() -> String:
 	var c := Shared.Check.new()
 	var folder := Shared.Folder.new()
 	folder.write("game.sav", _bytes(1))
-	folder.write("game.sav.new", Shared.with_header('{"new": true}', "2"))
+	folder.write("game.sav.new", Shared.with_header('{"new": true}', "3"))
 	var before := folder.files()
 	var looked := SaveFiles.new(folder.path).look()
 	c.same("result", looked["result"], "wrong_version")

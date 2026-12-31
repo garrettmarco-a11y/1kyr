@@ -1,8 +1,8 @@
 class_name StartWording
 extends RefCounted
 ## The exact words of the start screen and of every message about saving, as in
-## hub/specs/save-and-resume.md sections 7, 8.4 and 9, and hub/specs/play-screen.md
-## sections 17 and 19. Constants and static functions only: data from the rules in,
+## hub/specs/save-and-resume.md sections 7, 8.4 and 9, hub/specs/play-screen.md
+## sections 17 and 19, and hub/specs/practice-pack.md sections 6.3 and 8. Constants and static functions only: data from the rules in,
 ## text out. Nothing passed in is changed.
 ##
 ## "saved" describes a saved game that can be opened:
@@ -40,6 +40,13 @@ const LEAVE := "Leave it"
 
 ## The text of SaveNote (19.2).
 const SAVE_NOTE := "The game saves by itself after every answer and roll. You can close the window at any time."
+
+## The text of PracticeLine (practice-pack.md, 8).
+const PRACTICE_LINE := "This is the practice game. It has its own save and never touches your real game. To play your real game, close this window and start again without --practice."
+
+## The two lines of UnknownOption (practice-pack.md, 6.3).
+const _UNKNOWN_OPTION := "The option \"%s\" is not known, so nothing was opened. No save was read or changed."
+const _UNKNOWN_OPTION_ADVICE := "For the practice game, start with: -- --practice. For your real game, start with no option."
 
 ## By the result of looking at the saved game (8.4).
 const _PROBLEMS := {
@@ -106,6 +113,11 @@ static func save_failure_line(error: String, saved_before: bool) -> String:
 		"save_changed":
 			return _SAVE_CHANGED
 	return _SAVE_FAILED if saved_before else _SAVE_FAILED_NEVER_SAVED
+
+
+## The text of UnknownOption: its two lines, with the option as typed.
+static func unknown_option_text(option: String) -> String:
+	return _UNKNOWN_OPTION % option + "\n" + _UNKNOWN_OPTION_ADVICE
 
 
 ## A real path with the separators of the system. Elsewhere than on Windows a "\" can

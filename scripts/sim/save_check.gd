@@ -1,7 +1,9 @@
 class_name SaveCheck
 extends RefCounted
-## Whether the data of a save fits: hub/specs/save-and-resume.md, 8.2. Hand it to
-## the save folder, which then calls a file that does not fit damaged:
+## Whether the data of a save fits: hub/specs/save-and-resume.md, 8.2, and
+## hub/specs/succession.md, 9.3. The data has the form of version 2; that of a version 1
+## file is brought to it before it comes here (save_upgrade.gd). Hand fits to the save
+## folder, which then calls a file that does not fit damaged:
 ##   SaveFiles.new(folder, SaveCheck.fits)
 ##
 ## The data is what save_files_format.gd reads: dictionaries, lists, text, ints,
@@ -17,6 +19,24 @@ extends RefCounted
 ## draft, so a huge count would keep the program busy for ever.
 const MAX_QUESTIONS := 10000
 
+## For each stage of a succession: which of the five steps it is, and the requests that
+## may be open in it (succession.md, 9.1).
+const STAGES := {
+	"skills": {"step": 2, "requests": ["create_trait"]},
+	"encounters": {"step": 3, "requests": ["write_entry", "place_entry"]},
+	"keep_project": {"step": 4, "requests": ["keep_project"]},
+	"experiment": {
+		"step": 4, "requests": ["write_entry", "place_entry", "uncheck_after_completion"],
+	},
+	"fit_before_price": {
+		"step": 4, "requests": ["give_up_container", "save_entry", "drop_archived"],
+	},
+	"price": {"step": 5, "requests": ["choose_trait"]},
+	"fit_after_price": {
+		"step": 5, "requests": ["give_up_container", "save_entry", "drop_archived"],
+	},
+}
+
 
 static func fits(data: Variant) -> bool:
 	# This settles every field, type and fixed word, and what is null in which phase.
@@ -24,7 +44,9 @@ static func fits(data: Variant) -> bool:
 		return false
 	if data["phase"] == "creation":
 		return _draft_fits(data["draft"], data["pack"]["creation"], data["limits"])
-	return _game_fits(data["game"], data["pack"]["prompts"], data["screen"]["roll"])
+	return _game_fits(data["game"], data["pack"]["prompts"], data["screen"]["roll"]) \
+			and _line_fits(data["game"]) \
+			and _succession_fits(data["game"], data["pack"]["succession"])
 
 
 # --- Creation ---
@@ -105,6 +127,71 @@ static func _lists_fit(lists: Array) -> bool:
 		if i > 0 and not list["step"]["kind"] in ["choice", "optional", "condition"]:
 			return false
 	return true
+
+
+# --- The line and a succession: succession.md, 9.3 ---
+
+static func _line_fits(game: Dictionary) -> bool:
+	var line: Array = game["line"]
+	for i in line.size() - 1:
+		if line[i]["death"].is_empty():
+			return false
+
+	# Every wizard but the first was a Character, and each such Character is a wizard.
+	var wizards := {}
+	for item: Dictionary in game["traits"]["list"]:
+		if item["kind"] == "character" and item["became_wizard"]:
+			wizards[item["id"]] = true
+	var later: Array = line.slice(1).map(
+			func(wizard: Dictionary) -> String: return wizard["character_id"])
+	if line[0]["character_id"] != "" or wizards.size() != later.size() \
+			or not _are_known(later, wizards):
+		return false
+
+	for written: Dictionary in game["history"]:
+		if written["wizard"] > line.size():
+			return false
+	return true
+
+
+static func _succession_fits(game: Dictionary, asked_for: Variant) -> bool:
+	var succession: Dictionary = game["succession"]
+	var request: Dictionary = game["request"]
+	var is_asking: bool = request.get("step_kind", "") == "succession"
+	if succession.is_empty() == is_asking:
+		return false
+	# The fields that only a request of a succession has.
+	for field: String in ["succession_step", "number", "total"]:
+		if request.has(field) != is_asking:
+			return false
+	if request.has("too_many") != (is_asking and request["kind"] == "give_up_container"):
+		return false
+	if not is_asking:
+		return true
+
+	# A request is open, so the state is "answering": _state_fits() saw to that.
+	if asked_for == null or game["line"].size() == 1:
+		return false
+	var stage: Dictionary = STAGES[succession["stage"]]
+	var total := _asked_in(succession["stage"], asked_for)
+	return stage["requests"].has(request["kind"]) \
+			and request["succession_step"] == stage["step"] \
+			and succession["number"] <= total \
+			and request["number"] == succession["number"] \
+			and request["total"] == total
+
+
+## How many Skills or Encounters the pack asks for; 1 in every other stage.
+static func _asked_in(stage: String, asked_for: Dictionary) -> int:
+	match stage:
+		"skills":
+			var skills := 0
+			for group: Dictionary in asked_for["skills"]["ask"]:
+				skills += group["count"]
+			return skills
+		"encounters":
+			return asked_for["encounters"].size()
+	return 1
 
 
 # --- Ids ---

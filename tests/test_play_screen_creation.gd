@@ -75,7 +75,7 @@ static func check_begun(p: Shared.Play) -> void:
 	p.eq("screens after Begin", screens(p), ["RecordSheet"])
 	p.eq("creation after Begin", p.screen.creation, null)
 	p.eq("wizard", p.screen.game.wizard(), Data.WIZARD)
-	p.eq("history", p.screen.game.history(), Data.STARTING_LINES)
+	p.eq("history", p.screen.game.history(), Data.lines_in_play())
 	p.eq("prompt area", p.lines("PromptArea").slice(0, 3), ["Your wizard", "Ines Marlow", Data.CONCEPT])
 	var sheet := p.lines("RecordSheet")
 	var at_name := sheet.find("Name")
@@ -91,7 +91,7 @@ static func check_begun(p: Shared.Play) -> void:
 	p.eq("phase", data["phase"], "game")
 	p.eq("draft", data["draft"], null)
 	p.eq("saved wizard", data["wizard"], Data.WIZARD)
-	p.eq("saved lines", data["game"]["history"], Data.STARTING_LINES)
+	p.eq("saved lines", data["game"]["history"], Data.lines_in_play())
 	p.eq("saved screen", data["screen"], {"roll": {}, "visit_events": [], "last_events": []})
 
 

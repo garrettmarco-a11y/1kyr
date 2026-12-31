@@ -87,6 +87,7 @@ func test_case_05_test_pack_loads() -> String:
 	expected.merge(tp["prompts.json"])
 	expected["wizard"] = tp["wizard.json"]
 	expected["creation"] = null
+	expected["succession"] = null
 	expected["prompt_limit"] = 2
 	expected["prompts"][0]["number"] = 1
 	expected["prompts"][1]["number"] = 2
@@ -872,7 +873,7 @@ func test_case_51_error_as_a_person_sees_it() -> String:
 func test_balance_holds_every_constant() -> String:
 	var expected := {
 		"TRAIT_NAME_MIN_LENGTH": 1, "TRAIT_NAME_MAX_LENGTH": 80,
-		"MAX_ACTIVE_CONTAINERS": 5, "MAX_ENTRIES_PER_CONTAINER": 3,
+		"MAX_ACTIVE_CONTAINERS": 5, "MIN_LINE_SLOTS": 2, "MAX_ENTRIES_PER_CONTAINER": 3,
 		"MAX_ARCHIVE_ENTRIES": 4, "COMPLETION_UNCHECKS": 1,
 		"CONTAINER_NAME_MIN_LENGTH": 1, "CONTAINER_NAME_MAX_LENGTH": 80,
 		"ENTRY_TEXT_MIN_LENGTH": 1, "ENTRY_TEXT_MAX_LENGTH": 500,

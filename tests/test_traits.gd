@@ -559,7 +559,7 @@ func test_case_49_kill_creates_when_nobody_fits() -> String:
 			_done("character_1", "kill", "mundane"))
 	problems += _eq("Ada", t.get_trait("character_1"), {"id": "character_1", "name": "Ada",
 			"kind": "character", "type": "mundane", "disposition": "friendly", "alive": false,
-			"death_cause": "killed", "is_heir": false})
+			"death_cause": "killed", "is_heir": false, "became_wizard": false})
 	return problems + _eq("B", t.get_trait("B")["alive"], true)
 
 
@@ -576,7 +576,7 @@ func test_case_50_create_if_none_fits() -> String:
 					_done("character_1", "create", "magical"))
 			+ _eq("traits", t.all_traits(), [{"id": "character_1", "name": "Mire",
 					"kind": "character", "type": "magical", "disposition": "hostile", "alive": true,
-					"death_cause": "", "is_heir": false}]))
+					"death_cause": "", "is_heir": false, "became_wizard": false}]))
 
 
 func test_case_51_nobody_created_when_one_fits() -> String:
@@ -733,7 +733,7 @@ func test_starting_traits_are_copied() -> String:
 	problems += _eq("name", t.get_trait("SM")["name"], "Read")
 	return problems + _eq("Ada", t.get_trait("A"), {"id": "A", "name": "Ada", "kind": "character",
 			"type": "mundane", "disposition": "friendly", "alive": false, "death_cause": "killed",
-			"is_heir": false})
+			"is_heir": false, "became_wizard": false})
 
 
 func test_lists_handed_out_are_copies() -> String:

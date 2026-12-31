@@ -13,6 +13,9 @@ extends RefCounted
 ##   cause_text, answered_text, history_heading
 ##   trait_line            one trait, as on the record sheet
 ##
+## What is said about a succession is in SuccessionWording, which also uses the
+## helpers here that have no underscore.
+##
 ## A "line" is {"indent", "text"}: indent 0 is not indented, 1 is one level in.
 ## A "record" is {"traits", "containers", "entries", "archive"}. Names and texts are
 ## looked up in it by id; ids are never put into the text.
@@ -59,6 +62,14 @@ const _TRAIT_EVENTS := {
 	"kill": "%s is dead.",
 	"age": "%s is dead.",
 }
+## In place of those above, once a succession has been played on the same visit.
+const _CONDITIONS_FALSE_AFTER_SUCCESSION := {
+	"project_completed": "not counting the succession, no Project was completed on this visit",
+	"more_relationships_than_experiments":
+		"not counting the succession, you do not have more Relationships than Experiments",
+}
+const _NOT_PAID := "Not paid"
+const _NOT_CARRIED_OUT := "Not carried out"
 const _CANNOT := "it cannot be done now"
 const _CHOSE_NOT := "you chose not to"
 
@@ -90,7 +101,7 @@ static func roll_lines(roll: Dictionary, wraps: bool) -> Array[String]:
 		lines.append("Prompts %s and %d have no entries left, so you move on."
 				% [all_but_last, passed[-1]])
 	if not roll["no_entries_left"]:
-		lines.append("You land on %s." % _lower_first(prompt_heading(roll["prompt"], roll["entry"])))
+		lines.append("You land on %s." % lower_first(prompt_heading(roll["prompt"], roll["entry"])))
 	return lines
 
 
@@ -109,15 +120,15 @@ static func prompt_heading(prompt: int, entry: int) -> String:
 static func step_lines(step: Dictionary, indent: int = 0) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = []
 	if not _holds_steps(step):
-		lines.append(_line(step_text(step), indent))
+		lines.append(text_line(step_text(step), indent))
 		return lines
-	lines.append(_line(_holder_heading(step), indent))
+	lines.append(text_line(_holder_heading(step), indent))
 	if step["kind"] == "choice":
 		for option: Array in step["options"]:
 			if option.size() == 1:
 				lines.append_array(step_lines(option[0], indent + 1))
 			else:
-				lines.append(_line(steps_text(option), indent + 1))
+				lines.append(text_line(steps_text(option), indent + 1))
 	else:
 		for inner: Dictionary in step["steps"]:
 			lines.append_array(step_lines(inner, indent + 1))
@@ -131,9 +142,9 @@ static func step_text(step: Dictionary) -> String:
 		var held := ""
 		if step["kind"] == "choice":
 			held = " or ".join(step["options"].map(func(option: Array) -> String:
-				return _lower_first(steps_text(option))))
+				return lower_first(steps_text(option))))
 		else:
-			held = _lower_first(steps_text(step["steps"]))
+			held = lower_first(steps_text(step["steps"]))
 		return "%s %s" % [_holder_heading(step), held]
 
 	var type := _filter(step, "type")
@@ -175,6 +186,8 @@ static func step_text(step: Dictionary) -> String:
 					step.get("entry_kind"), "Experiment or Encounter")
 		"lose_container":
 			return "Give up a %s" % _container_words(step)
+		"die":
+			return "You die"
 	return _BARE_HOLDERS[step["kind"]]
 
 
@@ -184,7 +197,7 @@ static func steps_text(steps: Array) -> String:
 	var texts: Array[String] = []
 	for step: Dictionary in steps:
 		var text := step_text(step)
-		texts.append(text if texts.is_empty() else _lower_first(text))
+		texts.append(text if texts.is_empty() else lower_first(text))
 	return ", then ".join(texts)
 
 
@@ -236,16 +249,16 @@ static func _container_words(step: Dictionary) -> String:
 ## all events of this visit so far, and request the open one or {}. The row of the
 ## closing entry is there once it has been asked for. A row is:
 ##   number  from 1
-##   mark    "Done", "Now", "Waiting" or "Skipped"
-##   status  the mark with what follows it: "Done. You already have one." or
-##           "Skipped: you chose not to."
+##   mark    "Done", "Now", "Waiting", "Skipped", "Not paid" or "Not carried out"
+##   status  the mark with what follows it: "Done. You already have one.",
+##           "Skipped: you chose not to." or "Not paid: the wizard died"
 ##   lines   what the step says
 ##   note    "Part skipped: ..." for the end of the row, or ""
 static func step_rows(steps: Array, events: Array, request: Dictionary) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	for i in steps.size():
 		rows.append(_row(i + 1, i + 1, step_lines(steps[i]), events, request))
-	var closing := _row(steps.size() + 1, 0, [_line(CLOSING_ROW)], events, request)
+	var closing := _row(steps.size() + 1, 0, [text_line(CLOSING_ROW)], events, request)
 	if closing["mark"] != "Waiting":
 		rows.append(closing)
 	return rows
@@ -255,21 +268,35 @@ static func step_rows(steps: Array, events: Array, request: Dictionary) -> Array
 static func _row(number: int, position: int, lines: Array, events: Array,
 		request: Dictionary) -> Dictionary:
 	var row := {"number": number, "mark": "Waiting", "status": "Waiting", "lines": lines, "note": ""}
+	# An unpaid cost ends the prompt entry, also while the succession still asks.
+	var unpaid := _unpaid_position(events)
+	if unpaid > 0 and position == unpaid:
+		row["mark"] = _NOT_PAID
+		row["status"] = "%s: the wizard died" % _NOT_PAID
+		return row
+	if unpaid > 0 and position > unpaid:
+		row["mark"] = _NOT_CARRIED_OUT
+		row["status"] = _NOT_CARRIED_OUT
+		return row
 	if request.get("step", -1) == position:
 		row["mark"] = "Now"
 		row["status"] = "Now"
 		return row
 	var reasons: Array[String] = []
+	var after_succession := false
 	for event: Dictionary in events:
+		if event["event"] == "wizard" and event["change"] == "took_over":
+			after_succession = true
 		if event["event"] != "step" or event["step"] != position:
 			continue
 		var skipped: bool = event["result"] == "skipped"
+		var reason := skip_reason(event, after_succession) if skipped else ""
 		if event["inner"]:
-			if skipped and not skip_reason(event) in reasons:
-				reasons.append(skip_reason(event))
+			if skipped and not reason in reasons:
+				reasons.append(reason)
 		elif skipped:
 			row["mark"] = "Skipped"
-			row["status"] = "Skipped: %s." % skip_reason(event)
+			row["status"] = "Skipped: %s." % reason
 		else:
 			row["mark"] = "Done"
 			row["status"] = "Done"
@@ -280,13 +307,25 @@ static func _row(number: int, position: int, lines: Array, events: Array,
 	return row
 
 
+## The step whose cost killed a wizard who was succeeded, or 0.
+static func _unpaid_position(events: Array) -> int:
+	for event: Dictionary in events:
+		if event["event"] == "step" and event["result"] == "died":
+			return event["step"]
+	return 0
+
+
 ## Why a step was skipped, from its "step" event, without a full stop.
-static func skip_reason(event: Dictionary) -> String:
+## after_succession is whether a wizard took over earlier on the same visit.
+static func skip_reason(event: Dictionary, after_succession: bool = false) -> String:
 	var step: Dictionary = event["written"]
 	var entry_word: String = _ENTRY_KINDS.get(step.get("entry_kind"), "entry")
 	match event["step_kind"]:
 		"condition":
-			return _CONDITIONS_FALSE[step["when"]]
+			var reason: String = _CONDITIONS_FALSE[step["when"]]
+			if after_succession:
+				return _CONDITIONS_FALSE_AFTER_SUCCESSION.get(step["when"], reason)
+			return reason
 		"optional":
 			return _CHOSE_NOT if event["declined"] else _CANNOT
 		"choice":
@@ -321,15 +360,17 @@ static func event_lines(events: Array, record: Dictionary) -> Array[String]:
 	return lines
 
 
-## "" for a step that is done: its changes have events of their own.
+## "" for a step that is done: its changes have events of their own. "" too for what
+## only SuccessionWording.event_lines() can word: a wizard who died or took over, and
+## a Relationship lost in a succession.
 static func event_line(event: Dictionary, record: Dictionary) -> String:
 	match event["event"]:
 		"trait":
-			return _TRAIT_EVENTS[event["action"]] % _find(record["traits"], event["id"])["name"]
+			return _TRAIT_EVENTS[event["action"]] % find_by_id(record["traits"], event["id"])["name"]
 		"entry":
 			if event["change"] == "saved":
 				return "An entry is saved to the Archive."
-			var entry := _find(record["entries"], event["id"])
+			var entry := find_by_id(record["entries"], event["id"])
 			var kind_name: String = _ENTRY_KINDS[entry["kind"]]
 			if event["change"] == "lost":
 				return "An %s is lost." % kind_name
@@ -338,7 +379,15 @@ static func event_line(event: Dictionary, record: Dictionary) -> String:
 			var container_name := _container_name(event["id"], record)
 			if event["change"] == "completed":
 				return "%s is complete. Its slot is free." % container_name
+			if event["change"] == "lost":
+				var container := find_by_id(record["containers"], event["id"])
+				return "%s is lost." % container_name if container["kind"] == "project" else ""
 			return "%s is given up." % container_name
+		"slots":
+			return ("The line loses a slot for good. It has %s now."
+					% slots_text(event["slots"]))
+		"wizard":
+			return ""
 	return "Skipped: %s." % step_text(event["written"]) if event["result"] == "skipped" else ""
 
 
@@ -357,18 +406,16 @@ static func event_line(event: Dictionary, record: Dictionary) -> String:
 ##   tick_note    what follows the tick box, or ""
 static func request_words(request: Dictionary, outer: Dictionary, record: Dictionary,
 		limits: Dictionary) -> Dictionary:
-	var words := {
-		"question": "", "lines": [], "groups": [], "button": "", "tick": "", "tick_note": "",
-	}
+	var words := empty_words()
 	match request["kind"]:
 		"choose_option":
 			words["question"] = _pick_question(request, outer)
-			_add_group(words, request, _choice_option_text.bind(outer), "number")
+			add_group(words, request, _choice_option_text.bind(outer), "number")
 		"accept_optional":
 			words["question"] = "You may do this:"
 			for step: Dictionary in _optional_steps(request, outer):
 				words["lines"].append_array(step_lines(step, 1))
-			_add_group(words, request, func(option: String) -> String:
+			add_group(words, request, func(option: String) -> String:
 				return "Yes" if option == "yes" else "No, skip it")
 		"pay_cost":
 			words["question"] = step_text({"kind": request["step_kind"]})
@@ -379,17 +426,17 @@ static func request_words(request: Dictionary, outer: Dictionary, record: Dictio
 				"lose_tradition": "Lose which Tradition?",
 				"kill_character": "Who is killed?",
 			}[request["step_kind"]]
-			_add_group(words, request, _trait_option_text.bind(record), "id")
+			add_group(words, request, trait_option_text.bind(record), "id")
 		"uncheck_after_completion":
 			words["question"] = ("%s is complete. You may uncheck one Magical Skill or Tradition."
 					% _container_name(request["project_id"], record))
-			_add_group(words, request, func(option: String) -> String:
+			add_group(words, request, func(option: String) -> String:
 				if option == "none":
 					return "Uncheck nothing"
-				return _trait_option_text({"id": option, "action": "uncheck"}, record))
+				return trait_option_text({"id": option, "action": "uncheck"}, record))
 		"choose_entry_kind":
 			words["question"] = "What will you write?"
-			_add_group(words, request, func(option: String) -> String:
+			add_group(words, request, func(option: String) -> String:
 				if option == "experiment":
 					return "An Experiment: magical work, kept in a Project"
 				return "An Encounter: mundane life, kept in a Relationship")
@@ -399,17 +446,17 @@ static func request_words(request: Dictionary, outer: Dictionary, record: Dictio
 			words["question"] = "Give up which?"
 			if request["no_room"]:
 				words["question"] = "There is no room for this. Give up one Project or Relationship first."
-				words["lines"].append(_line(_entry_text(request["entry_id"], record)))
-			_add_group(words, request, _give_up_text.bind(record), "id")
+				words["lines"].append(text_line(_entry_text(request["entry_id"], record)))
+			add_group(words, request, _give_up_text.bind(record), "id")
 		"save_entry":
 			words["question"] = ("%s is being given up. Save one entry to the Archive?"
 					% _container_name(request["container_id"], record))
-			_add_group(words, request, func(option: String) -> String:
+			add_group(words, request, func(option: String) -> String:
 				return "Save nothing" if option == "none" else _entry_text(option, record))
 		"drop_archived":
 			words["question"] = "The Archive is full. Which entry makes room for this one?"
-			words["lines"].append(_line(_entry_text(request["entry_id"], record)))
-			_add_group(words, request, func(option: String) -> String:
+			words["lines"].append(text_line(_entry_text(request["entry_id"], record)))
+			add_group(words, request, func(option: String) -> String:
 				if option == "none":
 					return "Keep the Archive as it is, and save nothing"
 				return _entry_text(option, record))
@@ -425,18 +472,25 @@ static func request_words(request: Dictionary, outer: Dictionary, record: Dictio
 			words["question"] = "Write one sentence: an %s" % _ENTRY_KINDS[request["entry_kind"]]
 			words["button"] = "Keep this sentence"
 		"place_entry":
-			var entry := _find(record["entries"], request["entry_id"])
+			var entry := find_by_id(record["entries"], request["entry_id"])
 			words["question"] = "Which %s does this go in?" % _HOME[entry["kind"]]
-			words["lines"].append(_line(entry["text"]))
-			_add_group(words, request, _place_text.bind(record, limits))
+			words["lines"].append(text_line(entry["text"]))
+			add_group(words, request, place_text.bind(record, limits))
 			if "new" in request["options"]:
 				words["button"] = "Start a new %s" % _HOME[entry["kind"]]
 	return words
 
 
+## What request_words() gives, with nothing in it yet.
+static func empty_words() -> Dictionary:
+	return {
+		"question": "", "lines": [], "groups": [], "button": "", "tick": "", "tick_note": "",
+	}
+
+
 ## Adds one group with every option of the request but "new". An option is worded by
 ## word_option; its answer is the option itself, or the named field of it.
-static func _add_group(words: Dictionary, request: Dictionary, word_option: Callable,
+static func add_group(words: Dictionary, request: Dictionary, word_option: Callable,
 		answer_field: String = "") -> void:
 	var options := []
 	for option: Variant in request["options"]:
@@ -480,7 +534,7 @@ static func _cost_groups(request: Dictionary, record: Dictionary) -> Array:
 	var instead := []
 	for option: Dictionary in request["options"]:
 		var group := instead if option["substitute"] else asked_for
-		group.append({"answer": option["id"], "text": _trait_option_text(option, record)})
+		group.append({"answer": option["id"], "text": trait_option_text(option, record)})
 	var groups := [{"line": "", "options": asked_for}]
 	if not instead.is_empty():
 		var line := "Or pay with one of these instead:"
@@ -491,8 +545,8 @@ static func _cost_groups(request: Dictionary, record: Dictionary) -> Array:
 
 
 ## "Check: Read the Room (Mundane)". A substitute also says which kind of trait it is.
-static func _trait_option_text(option: Dictionary, record: Dictionary) -> String:
-	var item := _find(record["traits"], option["id"])
+static func trait_option_text(option: Dictionary, record: Dictionary) -> String:
+	var item := find_by_id(record["traits"], option["id"])
 	var signs: Array[String] = []
 	if option.get("substitute", false):
 		signs.append(_TRAIT_KINDS[item["kind"]])
@@ -516,11 +570,11 @@ static func _choose_entry_words(words: Dictionary, request: Dictionary, outer: D
 	words["question"] = "%s which %s?" % [verb, _asked_entry_word(request, outer, record)]
 	if request.has("moves_left"):
 		var left: int = request["moves_left"]
-		words["lines"].append(_line("%d move%s left." % [left, "" if left == 1 else "s"]))
-	_add_group(words, request, func(option: String) -> String:
+		words["lines"].append(text_line("%d move%s left." % [left, "" if left == 1 else "s"]))
+	add_group(words, request, func(option: String) -> String:
 		if option == "none":
 			return "Stop moving"
-		var entry := _find(record["entries"], option)
+		var entry := find_by_id(record["entries"], option)
 		var place := "lost"
 		if entry["state"] == "active":
 			place = "in %s" % _container_name(entry["container_id"], record)
@@ -537,7 +591,7 @@ static func _asked_entry_word(request: Dictionary, outer: Dictionary, record: Di
 	for step: Dictionary in _steps_of_kind(outer, request["step_kind"]):
 		var named: String = step.get("entry_kind", "")
 		var may_be_asking: bool = named == "" or request["options"].all(func(id: String) -> bool:
-			return id == "none" or _find(record["entries"], id)["kind"] == named)
+			return id == "none" or find_by_id(record["entries"], id)["kind"] == named)
 		var word: String = _ENTRY_KINDS.get(named, "entry")
 		if may_be_asking and not word in found:
 			found.append(word)
@@ -545,9 +599,15 @@ static func _asked_entry_word(request: Dictionary, outer: Dictionary, record: Di
 
 
 static func _give_up_text(option: Dictionary, record: Dictionary) -> String:
-	var container := _find(record["containers"], option["id"])
-	var lines: Array[String] = ["Give up the %s %s%s" % [_CONTAINER_KINDS[container["kind"]],
-			container["name"], " - THIS ENDS THE GAME" if option["ends_game"] else ""]]
+	var container := find_by_id(record["containers"], option["id"])
+	return with_entries("Give up the %s %s%s" % [_CONTAINER_KINDS[container["kind"]],
+			container["name"], " - THIS ENDS THE GAME" if option["ends_game"] else ""],
+			container, record)
+
+
+## An option for a container: its first line, then the text of each entry, or "empty".
+static func with_entries(first_line: String, container: Dictionary, record: Dictionary) -> String:
+	var lines: Array[String] = [first_line]
 	for id: String in container["entries"]:
 		lines.append(_entry_text(id, record))
 	if container["entries"].is_empty():
@@ -555,8 +615,9 @@ static func _give_up_text(option: Dictionary, record: Dictionary) -> String:
 	return "\n".join(lines)
 
 
-static func _place_text(id: String, record: Dictionary, limits: Dictionary) -> String:
-	var container := _find(record["containers"], id)
+## "Family (1 of 3)".
+static func place_text(id: String, record: Dictionary, limits: Dictionary) -> String:
+	var container := find_by_id(record["containers"], id)
 	return "%s (%d of %d)" % [container["name"], container["entries"].size(),
 			limits["MAX_ENTRIES_PER_CONTAINER"]]
 
@@ -618,10 +679,10 @@ static func cause_text(summary: Dictionary, limit: Variant) -> String:
 	match summary["reason"]:
 		"unpaid_cost":
 			return ("%s asked for a cost: %s. You had nothing left that could pay it, so your wizard died."
-					% [prompt_heading(summary["prompt"], summary["entry"]), _costs_text(summary["cause"])])
+					% [prompt_heading(summary["prompt"], summary["entry"]), costs_text(summary["cause"])])
 		"last_relationship_lost":
 			return ("On %s you gave up your last Relationship. Your wizard lost touch with reality."
-					% _lower_first(prompt_heading(summary["prompt"], summary["entry"])))
+					% lower_first(prompt_heading(summary["prompt"], summary["entry"])))
 		"prompt_limit":
 			return "You have answered all %d prompts of this game." % limit
 	return "No prompt has an entry left for you."
@@ -643,7 +704,8 @@ static func history_heading(line: Dictionary) -> String:
 	return "%s - %s" % [place, _ENTRY_KINDS[line["kind"]]]
 
 
-static func _costs_text(cause: Dictionary) -> String:
+## The costs that could not be paid: "check a Skill or lose a Resource".
+static func costs_text(cause: Dictionary) -> String:
 	var costs := []
 	if cause["step_kind"] == "choice":
 		costs = cause["costs"]
@@ -651,7 +713,7 @@ static func _costs_text(cause: Dictionary) -> String:
 		costs = [{"kind": cause["step_kind"]}.merged(cause["filters"])]
 	var texts: Array[String] = []
 	for cost: Dictionary in costs:
-		var text := _lower_first(step_text(cost))
+		var text := lower_first(step_text(cost))
 		if not text in texts:
 			texts.append(text)
 	return " or ".join(texts)
@@ -703,12 +765,17 @@ static func is_gone(item: Dictionary) -> bool:
 # --- Helpers ---
 
 
-static func _line(text: String, indent: int = 0) -> Dictionary:
+## "4 slots".
+static func slots_text(slots: int) -> String:
+	return "%d slot%s" % [slots, "" if slots == 1 else "s"]
+
+
+static func text_line(text: String, indent: int = 0) -> Dictionary:
 	return {"indent": indent, "text": text}
 
 
 ## Only for the script's own words, never for a name.
-static func _lower_first(text: String) -> String:
+static func lower_first(text: String) -> String:
 	return text.left(1).to_lower() + text.substr(1)
 
 
@@ -734,7 +801,7 @@ static func _bare_steps(kinds: Array) -> Array:
 	return kinds.map(func(kind: String) -> Dictionary: return {"kind": kind})
 
 
-static func _find(items: Array, id: String) -> Dictionary:
+static func find_by_id(items: Array, id: String) -> Dictionary:
 	for item: Dictionary in items:
 		if item["id"] == id:
 			return item
@@ -743,8 +810,8 @@ static func _find(items: Array, id: String) -> Dictionary:
 
 
 static func _entry_text(id: String, record: Dictionary) -> String:
-	return _find(record["entries"], id)["text"]
+	return find_by_id(record["entries"], id)["text"]
 
 
 static func _container_name(id: String, record: Dictionary) -> String:
-	return _find(record["containers"], id)["name"]
+	return find_by_id(record["containers"], id)["name"]

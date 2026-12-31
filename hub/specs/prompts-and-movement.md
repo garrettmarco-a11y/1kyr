@@ -1,6 +1,6 @@
 # Spec: prompts, movement and the turn
 
-Stage 1, brought up to Stage 2. Covers the dice, the prompt marker, repeat visits,
+Stage 1, brought up to Stage 3. Covers the dice, the prompt marker, repeat visits,
 carrying out a prompt's steps one request at a time, and the end of the game. These
 are headless rules in `scripts/sim/`. `hub/decisions.md` wins over this file.
 
@@ -12,6 +12,10 @@ Owned by other specs, and only referred to here:
 - `play-screen.md`: what the player sees.
 - `wizard-creation.md`: the questions of creation, "Begin", and the created wizard.
 - `save-and-resume.md`: the save file, and what is offered after the end.
+- `succession.md`: what happens at a death with a living Heir, the step `die`, the line of wizards.
+
+Where a rule below speaks of a death **with a living Heir**, the game also has
+succession data. In a game without it every death ends the game (`succession.md`, 2.5).
 
 "Entry" has two meanings in the draft. Here an **entry** is an Experiment or an
 Encounter, and a **prompt entry** is the first, second or third part of a prompt.
@@ -21,7 +25,7 @@ Encounter, and a **prompt entry** is the first, second or third part of a prompt
 1. The player rolls. The marker moves and one prompt entry is shown.
 2. Its steps are carried out in the order written. The player answers one question at a time.
 3. Every prompt entry leaves at least one new sentence on the record.
-4. The player rolls again, until the wizard dies, the last Relationship is lost, or the pack's number of prompts has been answered.
+4. The player rolls again, until a wizard dies without a living Heir, the last Relationship is lost, or the pack's number of prompts has been answered.
 5. The game ends with a summary: why it ended, everything the player wrote, and the final record. The game is saved after every action (`save-and-resume.md`), and the player can start another.
 
 A game starts from the ready-made wizard or from a created one
@@ -102,6 +106,7 @@ in step 4, and whether it was stopped at the first prompt or went past the last.
 - It does not go up when a prompt is shown, when one is passed, or when the game ends part-way through a prompt entry.
 - Every visit counts, including repeat visits to one prompt.
 - The starting entries of a created wizard do not raise the count.
+- A prompt entry in which a wizard died and was succeeded is finished as in `succession.md`, 2.4.
 - Straight after it goes up, it is compared with the pack's prompt limit. If they are equal the game ends with the reason `prompt_limit`. So the last prompt is always answered in full.
 
 ## 7. The turn
@@ -111,7 +116,7 @@ in step 4, and whether it was stopped at the first prompt or went past the last.
 | State | Meaning | Legal actions |
 |---|---|---|
 | `ready_to_roll` | no question is open; the start of the game, and after each finished prompt entry | roll; declare a Mundane Character dead of age |
-| `answering` | a prompt entry is being carried out and exactly one request is open | answer the open request |
+| `answering` | a prompt entry or a succession is being carried out and exactly one request is open | answer the open request |
 | `game_over` | the game has ended | read the summary |
 
 Reading the record, the open request or the history is legal in every state and
@@ -136,6 +141,8 @@ The whole state between two actions can be handed out as plain data, and a game 
 again from it goes on exactly the same. The fields are in `save-and-resume.md`, 2.4.
 
 A game that ends during step 3, 4 or 5 goes straight to `game_over`.
+A death with a living Heir leads to the questions of a succession, still in
+`answering`.
 
 ### 7.3 Declaring a Character dead of age
 
@@ -158,7 +165,8 @@ Each step ends in one of these ways:
 |---|---|---|
 | `done` | it was carried out | next step |
 | `skipped` | it was impossible, declined, or its condition was false | next step; reported with its step kind so the interface can say so |
-| `game_over` | it killed the wizard or lost the last Relationship | nothing more runs |
+| `died` | a cost killed the wizard, who was succeeded | the rest of the prompt entry is skipped |
+| `game_over` | it killed a wizard without a living Heir, lost the last Relationship, or ended the line | nothing more runs |
 
 Which steps are impossible and which kill is in section 7 of `traits-and-costs.md`
 and in `projects-relationships-archive.md`. A skipped step opens no request.
@@ -169,7 +177,8 @@ and in `projects-relationships-archive.md`. A skipped step opens no request.
 - Picks are made **one at a time**. The steps of a picked option run to the end, follow-ups included, before the next pick is asked for.
 - Only options that can be carried out now are offered, judged by their first step (`traits-and-costs.md`, 5.6). This is worked out again before each pick. The player is asked even if only one is left.
 - **The same option may be picked again** when N is more than 1. For "Pick two: check a Skill, or lose a Resource" the player may check two Skills.
-- If no option can be carried out at a pick: the wizard dies if any option is a cost, and otherwise the picks that are left are skipped.
+- If no option can be carried out at a pick: the wizard dies if any option is a cost (`succession.md`, section 2), and otherwise the picks that are left are skipped.
+- An option that begins with `die` can always be carried out.
 
 ### 8.3 Optional
 
@@ -185,9 +194,9 @@ true its steps run in order. If it is false they are all skipped.
 
 | Condition | True when |
 |---|---|
-| a Project was completed | a step already carried out **in this visit** completed at least one Project, whether by writing, moving or regaining an Experiment |
-| a Magical Character was killed | a `kill_character` step already carried out **in this visit** killed a Character whose type is Magical, including one created in order to be killed |
-| more Relationships than Experiments | the count of Relationships is greater than the count of Experiments, both counted now as in section 4 of `projects-relationships-archive.md`; equal is not more |
+| a Project was completed | a step already carried out **in this visit** completed at least one Project, whether by writing, moving or regaining an Experiment. Steps of a succession do not count |
+| a Magical Character was killed | a `kill_character` step already carried out **in this visit** killed a Character whose type is Magical, including one created in order to be killed. Steps of a succession do not count |
+| more Relationships than Experiments | the count of Relationships is greater than the count of Experiments, both counted now as in section 4 of `projects-relationships-archive.md`, but leaving out what a succession in this visit did to them (`succession.md`, 2.4); equal is not more |
 
 - Two completed Projects make the condition true once: its steps do not run twice.
 - Nothing from an earlier visit counts, even to the same prompt.
@@ -208,6 +217,7 @@ its first step can; a condition, if it is true now and its first step can.
 | saving to a full Archive | drop an archived entry, or save none after all | after the entry is picked |
 | `move_entry` or `regain_entry` | pick the place | after the entry is picked |
 | an Experiment that completes a Project | uncheck one trait or none | after the Experiment is placed; only if something can be unchecked |
+| `die`, or an unpaid cost, with a living Heir | the five steps of `succession.md`, section 5 | at once |
 
 A Character that another step needs, such as in "create a new Encounter with a
 friendly Mundane Character, making a new one if necessary", is a
@@ -223,10 +233,11 @@ friendly Mundane Character, making a new one if necessary", is a
 - It cannot be declined or skipped. A prompt entry with no steps goes straight to it.
 - **Empty text is not accepted**, here or for any entry: text that is empty once white space is removed from both ends gives `empty_text`. The limits are in `projects-relationships-archive.md`.
 - If the game ends part-way through, no closing entry is asked for.
+- After a succession no closing entry is asked for (`succession.md`, 2.4).
 
 In prompts 1 to 8, with first, second and third entries as letters, a closing entry
 is always needed in 1b, 1c, 2a, 3b, 5c, 6c, 7c, 8a, 8b and 8c, and in 4a if the
-player unchecks a Skill.
+player unchecks a Skill, unless a wizard was succeeded in that prompt entry.
 
 ## 10. Requests
 
@@ -236,31 +247,35 @@ At most one request is open. It is plain data, holding no prompt text. Every
 request holds:
 
 - `kind`: one of the kinds below;
-- `step_kind`: the step kind it comes from, or `closing_entry`;
+- `step_kind`: the step kind it comes from, `closing_entry` or `succession`;
 - `step`: the position of that step in the prompt entry's list, from 1; for a step inside a choice, optional or condition, the position of the outer one; 0 for a closing entry;
-- `options`: the legal options, by internal id, in the order set by the spec that owns them. It is empty where the answer is only text.
+- `options`: the legal options, by internal id, in the order set by the spec that owns them. It is empty where the answer is only text;
+- only in a succession, `succession_step`, `number` and `total` (`succession.md`, 5.1).
 
 `none`, `new`, `yes` and `no` are options of their own and never ids. Each is legal
 only when it is listed.
 
 ### 10.2 Kinds
 
+What each kind carries and offers in a succession is in `succession.md`, 5.1.
+
 | Kind | Asked by | Carries, besides 10.1 | Valid answer |
 |---|---|---|---|
 | `choose_option` | choice | each option's number, from 1 as written, with its step kinds; the picks left | one listed number |
 | `accept_optional` | optional | the step kinds inside it; options `yes`, `no` | `yes` or `no` |
 | `pay_cost` | `check_skill`, `lose_resource`, `lose_skill` | for each trait: id, `action` (`check` or `lose`), `substitute` | one listed id |
-| `choose_trait` | `uncheck`, `lose_tradition`, `kill_character` | for each trait: id, `action` (`uncheck`, `lose` or `kill`) | one listed id |
-| `uncheck_after_completion` | follow-up of a completed Project | the Project's id; the trait ids and `none` | one listed id, or `none` |
-| `create_trait` | `gain_skill`, `gain_resource`, `gain_tradition` | the trait kind; the type, if the step fixes it | a name; a type if none is fixed; for a Resource, whether it is stationary (no if left out) |
+| `choose_trait` | `uncheck`, `lose_tradition`, `kill_character`; a succession | for each trait: id, `action` (`uncheck`, `lose` or `kill`) | one listed id |
+| `uncheck_after_completion` | follow-up of a completed Project, also in a succession | the Project's id; the trait ids and `none` | one listed id, or `none` |
+| `create_trait` | `gain_skill`, `gain_resource`, `gain_tradition`; a succession | the trait kind; the type, if the step fixes it | a name; a type if none is fixed; for a Resource, whether it is stationary (no if left out) |
 | `create_character` | `create_character`, or `kill_character` with nobody who fits | the type and disposition, where fixed; `to_be_killed`; `may_be_heir` | a name; a type and disposition where not fixed; whether they are the Heir (no if left out), only if `may_be_heir` |
 | `choose_entry_kind` | `create_entry` of open kind, closing entry | options `experiment`, `encounter` | one of them |
-| `write_entry` | `create_entry`, closing entry | the entry kind | a text within the limits |
-| `give_up_container` | `lose_container`; follow-up when there is no room | the container ids, each with `ends_game`; `no_room`, true for the follow-up | one listed id |
-| `save_entry` | follow-up of giving up | the container's id; its entry ids and `none` | one listed id, or `none` |
-| `drop_archived` | follow-up of saving | the id of the entry to be saved; the archived ids and `none` | one listed id, or `none` |
+| `write_entry` | `create_entry`, closing entry; a succession | the entry kind | a text within the limits |
+| `keep_project` | a succession | the ids of the active Projects | one listed id |
+| `give_up_container` | `lose_container`; follow-up when there is no room; a succession | the container ids, each with `ends_game`; `no_room`, true for the follow-up when there is no room and false in a succession; `too_many`, only in a succession | one listed id |
+| `save_entry` | follow-up of giving up, also in a succession | the container's id; its entry ids and `none` | one listed id, or `none` |
+| `drop_archived` | follow-up of saving, also in a succession | the id of the entry to be saved; the archived ids and `none` | one listed id, or `none` |
 | `choose_entry` | `lose_entry`, `move_entry`, `regain_entry` | the entry ids; for "up to N", `none` and the moves left | one listed id, or `none` where listed |
-| `place_entry` | `create_entry`, closing entry, `move_entry`, `regain_entry` | the entry's id; the container ids, and `new` where a new one is allowed | one listed id, or `new` with a name |
+| `place_entry` | `create_entry`, closing entry, `move_entry`, `regain_entry`; a succession | the entry's id; the container ids, and `new` where a new one is allowed | one listed id, or `new` with a name |
 
 - An entry of open kind asks `choose_entry_kind`, then `write_entry`, then `give_up_container` and its follow-ups if there is no room, then `place_entry`. With a fixed kind the first is left out.
 - `to_be_killed` is true only for the `kill_character` follow-up, and then `may_be_heir` is false. `may_be_heir` is also false when the step fixes the type as Mundane.
@@ -292,14 +307,16 @@ given there.
 
 | Reason | When | Count goes up for the current prompt |
 |---|---|---|
-| `unpaid_cost` | a cost cannot be paid (`traits-and-costs.md`) | no |
+| `unpaid_cost` | a cost cannot be paid (`traits-and-costs.md`) and there is no living Heir | no |
+| `prompt_death` | the step `die`, with no living Heir | no |
+| `no_slot_to_lose` | a succession would take a slot from a line with two (`succession.md`, 5.7) | no |
 | `last_relationship_lost` | the last active Relationship is given up (`projects-relationships-archive.md`) | no |
 | `prompt_limit` | the count reaches the pack's prompt limit | yes |
 | `no_entries_left` | a roll finds no prompt entry to show | there is none |
 
-- The first cause to happen is the only one. A death during the twelfth prompt is a death, not `prompt_limit`.
-- After a death by cost, or the loss of the last Relationship, **the rest of the prompt entry is skipped**: no more steps, follow-ups or closing entry. What was already done stands.
-- A living Heir changes nothing in this stage.
+- The first cause to happen is the only one. A death that ends the game during the twelfth prompt is a death, not `prompt_limit`. A wizard with a living Heir who dies in it is succeeded; then the count goes up and the reason is `prompt_limit`, unless the line ends in the succession with `no_slot_to_lose` (`succession.md`, 2.4).
+- After a death by cost or by `die` without a living Heir, or the loss of the last Relationship, **the rest of the prompt entry is skipped**: no more steps, follow-ups or closing entry. What was already done stands.
+- With a living Heir a death leads to a succession; the loss of the last Relationship still ends the game. In a game without succession data any death ends it.
 - `no_entries_left` is found by rolling, not before. If the last prompt entry of all is also the one that reaches the prompt limit, the reason is `prompt_limit`.
 
 ### 11.2 The history
@@ -309,12 +326,13 @@ order written. A line holds:
 
 - the turn: the count at that moment plus 1;
 - the prompt number, and which of its entries was shown;
-- the entry's id, kind and text.
+- the entry's id, kind and text;
+- `wizard`: the number of the wizard who lived it (`succession.md`, section 3).
 
 The history begins with the starting lines the game is given when it is made
 (`wizard-creation.md`, 9.4), or empty if it is given none. In a starting line the
-turn, the prompt and the entry are 0, meaning before the first prompt. In a line
-written in play each is at least 1.
+turn, the prompt and the entry are 0, meaning before the first prompt, and `wizard`
+is 1. In a line written in play each is at least 1.
 
 The ready-made wizard's starting entries are not in the history, since the player
 did not write them. They are in the final record. A sentence stays in the history
@@ -325,8 +343,9 @@ ended.
 
 | Part | Holds |
 |---|---|
-| cause | the reason; for `unpaid_cost`, also what `traits-and-costs.md` section 6 lists; for either death part-way, the prompt number and which entry it was |
+| cause | the reason; for `unpaid_cost`, also what `traits-and-costs.md` section 6 lists; for any end part-way through a prompt entry, the prompt number and which entry it was |
 | count | prompt entries answered in full |
+| line | every wizard, in order (`succession.md`, section 3) |
 | history | every line, oldest first, the starting lines before all others |
 | final record | every trait, container and entry in every state, and the Archive, as they stood at the end |
 
@@ -461,7 +480,7 @@ out with Godot 4.8 stable:
 | 28 | count 10 | finish a prompt entry | the count is 11; `ready_to_roll` |
 | 29 | a pack with a limit of 2 | finish two prompt entries | the game ends after the second |
 | 30 | count 0, marker 1, used 1:1, 2:1 | roll 2, 1 and finish prompt 3 | the count is 1: passing prompt 2 added nothing |
-| 31 | count 11; a step that cannot be paid | reach that step | `unpaid_cost`, not `prompt_limit`; the count stays 11 |
+| 31 | count 11; no living Heir; a step that cannot be paid | reach that step | `unpaid_cost`, not `prompt_limit`; the count stays 11 |
 | 32 | a pack with one prompt of one entry and a limit of 1 | finish it | `prompt_limit`, not `no_entries_left` |
 
 ### States and answers
@@ -483,7 +502,7 @@ out with Godot 4.8 stable:
 |---|---|---|---|
 | 41 | one unchecked Skill, one Resource, no Tradition | `check_skill`; `check_skill` | the first offers the Skill; the second offers the Resource, because it is judged after the first |
 | 42 | two unchecked Skills, one Resource | choice, 2 picks: `check_skill` or `lose_resource`; pick 1, pay, pick 1, pay | both Skills are checked. The second pick is asked only after the first is paid. Picks left: 2, then 1 |
-| 43 | one unchecked Skill, nothing else | the same; pick 1, pay | no second pick is asked: the wizard dies, `unpaid_cost`, step kind `choice`. The Skill stays checked |
+| 43 | one unchecked Skill, nothing else, no living Heir | the same; pick 1, pay | no second pick is asked: the wizard dies, `unpaid_cost`, step kind `choice`. The Skill stays checked |
 | 44 | one Experiment, nothing lost, one active Project | optional `regain_entry` | skipped with no request |
 | 45 | one Skill unchecked | optional `check_skill`; answer `no` | skipped; the Skill stays unchecked |
 | 46 | the same | optional `check_skill`; answer `yes` | `pay_cost` opens, with no way to decline |
@@ -522,7 +541,7 @@ out with Godot 4.8 stable:
 
 | # | Start | Action | Expected |
 |---|---|---|---|
-| 67 | count 3; one unchecked Skill, no Resource, no Tradition; steps `create_entry`, `check_skill`, `lose_resource`, `gain_skill` | write and place the entry, check the Skill | the third step kills: `game_over`, `unpaid_cost`, `lose_resource`. No `gain_skill` request and no closing entry. The Skill stays checked, the new entry is in the history and the record, and the count is 3 |
+| 67 | count 3; one unchecked Skill, no Resource, no Tradition, no living Heir; steps `create_entry`, `check_skill`, `lose_resource`, `gain_skill` | write and place the entry, check the Skill | the third step kills: `game_over`, `unpaid_cost`, `lose_resource`. No `gain_skill` request and no closing entry. The Skill stays checked, the new entry is in the history and the record, and the count is 3 |
 | 68 | one Relationship with three Encounters, four Projects; a prompt entry with `create_entry` Encounter, `gain_skill` | write it; give up the Relationship; save none | `last_relationship_lost`. No `place_entry` or `gain_skill` request. The sentence is in the history, and its entry is `pending` |
 | 69 | case 25, at the end | read the summary | `prompt_limit`; count 12; 12 history lines, turns 1 to 12, with the prompts and entries of case 25; the record includes the ready-made wizard's four entries, which are not in the history |
 | 70 | any game that is over | alter the summary, then read it again | the second reading is unaltered |
@@ -545,7 +564,7 @@ four starting lines. These are cases 71 to 76 of that spec.
 |---|---|---|---|
 | 75 | a game with Ines | gain a Skill; a Character; write an Encounter in a new Relationship | `skill_4`; `character_5`; `encounter_3` in `relationship_3` |
 | 76 | a game with Ines, and one with the ready-made wizard | roll both with seed 1 | the same dice: creation drew nothing |
-| 77 | a game with Ines, before the first roll | read the history | the four starting lines, with 0 for `turn`, `prompt` and `entry`, each an int |
+| 77 | a game with Ines, before the first roll | read the history | the four starting lines, with 0 for `turn`, `prompt` and `entry`, and 1 for `wizard`, each an int |
 | 78 | a game with Ines, on a pack with a limit of 2 and two prompt entries without steps | answer both | the game ends after the second, not sooner; the count is 2; the summary holds 6 lines: four with turn 0, then turns 1 and 2 |
 | 79 | case 78, but `encounter_1` is lost in play | read the summary | its line is still first |
 | 80 | the ready-made wizard, on the same pack as case 78 | the same | 2 lines, turns 1 and 2; none of its own entries |
@@ -555,6 +574,11 @@ four starting lines. These are cases 71 to 76 of that spec.
 Cases 1 to 28 of `save-and-resume.md`, section 12, test these rules too: a game saved
 and opened at every kind of request, between two actions, and after every action of
 a whole game.
+
+### Succession
+
+What happens at a death with a living Heir, the step `die`, and the two endings that
+come with them are tested by the cases of `succession.md`, section 13.
 
 ## 14. Where each rule is covered
 
@@ -581,7 +605,7 @@ Each has a default, used above, so building can go on.
 3. **No prompt has an entry left.** Default: the game ends with a summary. It cannot happen in Stage 1, where 22 prompt entries outlast a limit of 12.
 4. **A pack that does not wrap.** Default: a move past the last prompt stops there, and if nothing is left ahead the game ends. Stage 1 does not use this; the endings in Stage 4 may settle it.
 5. **Picking the same option twice.** Prompt 7 says "Pick two: Check a skill, or lose a Resource". Default: allowed. If it were not, the prompt would just mean "do both".
-6. **What "if this completes a Project" looks at.** Default: every step so far in the same visit. In prompts 1 to 8 this is the same as the step just before.
+6. **What "if this completes a Project" looks at.** Default: every step so far in the same visit. In prompts 1 to 8 this is the same as the step just before. A succession does not count.
 7. **Does a moved or regained entry count as the prompt's entry?** Default: no. The player writes a new sentence.
 8. **When a Character can be declared dead of age.** Default: only between prompts, so it cannot change a question that is open.
 9. **Is the history only entries?** Default: yes, the sentences written in play and the starting entries of a created wizard. The names the player gave to traits, Projects and Relationships are in the final record.

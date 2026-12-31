@@ -209,12 +209,18 @@ func test_the_fields_are_those_of_the_spec() -> String:
 	var c := Reload.Files.Check.new()
 	var fields: Dictionary = _make._table("2.2")
 	var limits := _named(_section("2.3").get_slice("\n- ", 0), "[A-Z_]+")
+	for limit: String in _make._added("`limits`"):
+		if not limits.has(limit):
+			limits.append(limit)
 	var pack_row: String = Array(_section("2.2").split("\n")).filter(
 			func(line: String) -> bool: return line.begins_with("| `pack` |"))[0]
 	var pack_fields := _named(pack_row.get_slice("|", 3), "[a-z_]+").filter(
 			func(word: String) -> bool: return word != "null")
+	for field: String in _make._added("`pack`"):
+		if not pack_fields.has(field):
+			pack_fields.append(field)
 	c.same("fields in the spec", fields.size(), 8)
-	c.same("limits in the spec", limits.size(), 14)
+	c.same("limits in the spec", limits.size(), 15)
 	var m := Making.new(Reload.ritual())
 	var p := Filed.new(Reload.ritual())
 	# A game that was given no limits has the same fields.

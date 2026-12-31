@@ -1,6 +1,6 @@
 # Spec: wizard creation
 
-Stage 2. Covers inventing a wizard: the questions, their answers and checks, going
+Stage 2, brought up to Stage 3. Covers inventing a wizard: the questions, their answers and checks, going
 back, "Begin", and the finished wizard. These are headless rules in `scripts/sim/`;
 the screens come later. `hub/decisions.md` wins over this file.
 
@@ -12,6 +12,7 @@ Owned by other specs, and only referred to here:
 - `projects-relationships-archive.md`: slots, containers and entries in play.
 - `prompts-and-movement.md`: the game that starts after "Begin", and its history.
 - `play-screen.md`: layout, node names and keyboard, for the creation screens too.
+- `succession.md`: the line of wizards that a created wizard begins.
 
 Words used below:
 
@@ -407,6 +408,7 @@ place of the pack's `wizard`. The pack itself is not changed.
 | the Archive | empty |
 | lost, dead, checked or completed things | none |
 | slots used | one for each starting entry: 4 of 5 with the Ritual pack |
+| the line | one wizard, with the wizard's name |
 | marker, used prompts, count, state | prompt 1, none, 0, `ready_to_roll` |
 | history | the starting lines |
 
@@ -427,6 +429,7 @@ the `entry` questions**. They have the form of a line in play:
 - They do not count towards the prompt limit: the count starts at 0.
 - Like every line they stay in the history whatever becomes of the entry.
 - They are handed over beside the wizard because the wizard's lists do not say in what order an Encounter and an Experiment were written. A game made from the ready-made wizard is given none, so its history starts empty, as now.
+- The game adds `wizard` 1 to each starting line (`succession.md`, section 3). What "Begin" gives does not change.
 - If the player goes back and changes an entry, only the accepted version at "Begin" is in the list.
 - On the screen a starting line is headed "Before the first prompt - Encounter", or "- Experiment".
 

@@ -10,6 +10,7 @@ const Shared := preload("res://tests/test_game.gd")
 const GameScript := preload("res://scripts/sim/game.gd")
 const RITUAL := "res://assets/packs/ritual"
 const SPEC := "res://hub/specs/save-and-resume.md"
+const SUCCESSION_SPEC := "res://hub/specs/succession.md"
 
 const WRITE := {"kind": "create_entry"}
 const WRITE_EXPERIMENT := {"kind": "create_entry", "entry_kind": "experiment"}
@@ -718,6 +719,20 @@ func _table(section: String, nth: int = 0) -> Dictionary:
 	return fields
 
 
+## The fields that version 2 adds to one part of the save, in the form of _table():
+## the rows of the first table of succession.md, 9.1, whose first cell is this.
+func _added(part: String) -> Dictionary:
+	var text := FileAccess.get_file_as_string(SUCCESSION_SPEC).replace("\r", "") \
+			.get_slice("\n### 9.1 ", 1).get_slice("\n`game.succession`:", 0)
+	var fields := {}
+	for line: String in text.split("\n"):
+		var cells := line.split("|")
+		if cells.size() > 3 and cells[1].strip_edges() == part:
+			fields[cells[2].strip_edges().trim_prefix("`").trim_suffix("`")] = \
+					cells[3].strip_edges().get_slice(" ", 0).rstrip(":,")
+	return fields
+
+
 ## Compares one object with the fields of a table that begin with this prefix.
 func _fits(what: String, data: Dictionary, table: Dictionary, prefix: String = "") -> String:
 	var expected := []
@@ -741,7 +756,11 @@ func test_the_fields_are_those_of_the_spec() -> String:
 	var problems := ""
 	for p: Saved in _many_games():
 		var data: Dictionary = p.g.to_data()
-		var game := _table("2.4")
+		var game := _table("2.4").merged(_added("`game`"))
+		for field: String in _added("`game.visit`"):
+			game["visit." + field] = _added("`game.visit`")[field]
+		if not game.has_all(["line", "succession", "visit.margin_ignored"]):
+			problems += "the fields of version 2 were not found: %s\n    " % [game.keys()]
 		problems += _fits("game", data, game)
 		problems += _fits("visit", data["visit"], game, "visit.")
 		problems += _fits("completion", data["completion"], game, "completion.")
@@ -749,7 +768,8 @@ func test_the_fields_are_those_of_the_spec() -> String:
 			problems += _fits("lists", list, _table("2.4", 1))
 		problems += _fits("movement", data["movement"], _table("2.5"))
 		problems += _fits("traits", data["traits"], _table("2.6"))
-		problems += _fits("containers", data["containers"], _table("2.7"))
+		problems += _fits("containers", data["containers"],
+				_table("2.7").merged(_added("`game.containers`")))
 		var ending: Array = data["ending"].keys()
 		ending.sort()
 		if not ending in [[], ["cause", "count", "entry", "prompt", "reason"]]:
@@ -767,7 +787,7 @@ func test_every_variable_is_saved_or_known_without() -> String:
 			"_traits", "_containers", "_movement", "_state", "_request", "_count", "_history",
 			"_ending", "_entry", "_position", "_closing", "_entry_created", "_project_completed",
 			"_magical_character_killed", "_lists", "_step", "_asked", "_completed_id",
-			"_unchecks_left", "_after_uncheck"],
+			"_unchecks_left", "_after_uncheck", "_line", "_succession", "_margin_ignored"],
 		"movement": ["_entry_counts", "_wraps", "_rng", "_forward_sides", "_back_sides",  # not in it
 			"_marker", "_used_counts"],
 		"traits": ["_limits",  # not in it
@@ -775,7 +795,7 @@ func test_every_variable_is_saved_or_known_without() -> String:
 		"containers": ["_limits",  # not in it
 			"_containers", "_entries", "_archive", "_over_reason", "_asking", "_step",
 			"_entry_kind", "_entry_id", "_giving_up", "_saving", "_moved", "_changed_entries",
-			"_changed_containers", "_completed", "_just_completed"],
+			"_changed_containers", "_completed", "_just_completed", "_slots"],
 	}
 	var problems := ""
 	for file: String in known:

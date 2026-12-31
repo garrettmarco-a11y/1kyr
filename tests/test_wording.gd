@@ -407,7 +407,9 @@ func test_event_lines_of_a_succession() -> String:
 		_wizard_event(1, "died"), _event(1, LOSE_RESOURCE, "died"), _wizard_event(2, "took_over"),
 		{"event": "container", "id": "c_family", "change": "lost"},
 		{"event": "container", "id": "c_prove", "change": "lost"},
-		{"event": "slots", "slots": 4}, _event(1, {"kind": "die"}, "done"),
+		{"event": "slots", "slots": 4},
+		{"event": "succession_over", "price": "slot", "steps_left": false},
+		_event(1, {"kind": "die"}, "done"),
 	]
 	return _same(WordingScript.event_lines(events, _record()), ["Prove It Was Real is lost.",
 			"The line loses a slot for good. It has 4 slots now."])

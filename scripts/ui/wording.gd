@@ -361,8 +361,8 @@ static func event_lines(events: Array, record: Dictionary) -> Array[String]:
 
 
 ## "" for a step that is done: its changes have events of their own. "" too for what
-## only SuccessionWording.event_lines() can word: a wizard who died or took over, and
-## a Relationship lost in a succession.
+## only SuccessionWording.event_lines() can word: a wizard who died or took over, a
+## Relationship lost in a succession, and that a succession is over.
 static func event_line(event: Dictionary, record: Dictionary) -> String:
 	match event["event"]:
 		"trait":
@@ -386,7 +386,7 @@ static func event_line(event: Dictionary, record: Dictionary) -> String:
 		"slots":
 			return ("The line loses a slot for good. It has %s now."
 					% slots_text(event["slots"]))
-		"wizard":
+		"wizard", "succession_over":
 			return ""
 	return "Skipped: %s." % step_text(event["written"]) if event["result"] == "skipped" else ""
 
@@ -395,7 +395,8 @@ static func event_line(event: Dictionary, record: Dictionary) -> String:
 
 
 ## Everything a request says. outer is the step it comes from as written in the
-## pack, the outermost one; {} for the closing entry. The result holds:
+## pack, the outermost one; {} for the closing entry. has_succession is whether the game
+## has succession data. The result holds:
 ##   question     the heading
 ##   lines        lines under it, such as the sentence that waits for a place
 ##   groups       {"line", "options"} each: a line to put above ("" for none) and
@@ -403,9 +404,10 @@ static func event_line(event: Dictionary, record: Dictionary) -> String:
 ##                can have a second group. "new" is not among them: it is the button
 ##   button       the label of the form's button, "" if there is no form
 ##   tick         the label of the form's tick box, "" if there is none
-##   tick_note    what follows the tick box, or ""
+##   tick_note    what follows the tick box, or "". With succession data the box for the
+##                Heir always has one
 static func request_words(request: Dictionary, outer: Dictionary, record: Dictionary,
-		limits: Dictionary) -> Dictionary:
+		limits: Dictionary, has_succession: bool = false) -> Dictionary:
 	var words := empty_words()
 	match request["kind"]:
 		"choose_option":
@@ -467,7 +469,7 @@ static func request_words(request: Dictionary, outer: Dictionary, record: Dictio
 			if request["trait_kind"] == "resource":
 				words["tick"] = "Stationary: it cannot be moved"
 		"create_character":
-			_create_character_words(words, request, record)
+			_create_character_words(words, request, record, has_succession)
 		"write_entry":
 			words["question"] = "Write one sentence: an %s" % _ENTRY_KINDS[request["entry_kind"]]
 			words["button"] = "Keep this sentence"
@@ -623,7 +625,7 @@ static func place_text(id: String, record: Dictionary, limits: Dictionary) -> St
 
 
 static func _create_character_words(words: Dictionary, request: Dictionary,
-		record: Dictionary) -> void:
+		record: Dictionary, has_succession: bool) -> void:
 	words["question"] = "Who are they?"
 	words["button"] = "Create this Character"
 	if request["to_be_killed"]:
@@ -631,6 +633,9 @@ static func _create_character_words(words: Dictionary, request: Dictionary,
 		words["button"] = "Create them, and they die"
 	if request["may_be_heir"]:
 		words["tick"] = "Make them the Heir (Magical Characters only)"
+		if has_succession:
+			words["tick_note"] = SuccessionWording.heir_note(record)
+			return
 		for item: Dictionary in record["traits"]:
 			if item.get("is_heir", false) and item["alive"]:
 				words["tick_note"] = "%s is the Heir now." % item["name"]

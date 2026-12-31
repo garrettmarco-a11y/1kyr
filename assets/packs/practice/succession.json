@@ -1,0 +1,14 @@
+{
+  "text": "Your new wizard will have access to the same Resources and Characters as well as the Archive.",
+  "skills": {
+    "text": "These can represent mundane abilities or magical spells and abilities.",
+    "ask": [{"count": 3}]
+  },
+  "encounters": [
+    {"text": "Create an Encounter involving your previous wizard."},
+    {"text": "Create an Encounter with either a Resource or another Character."}
+  ],
+  "experiment": {
+    "text": "Create a new Experiment."
+  }
+}

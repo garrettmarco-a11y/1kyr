@@ -20,9 +20,14 @@ extends Control
 ## A game that has just been saved is then shown with _open_game(), which leaves
 ## SaveLine as that save made it. show_game() takes the line away.
 ##
-## Before the scene enters the tree, a test gives it a save_folder of its own, and may
-## give it the other properties below (section 20). Without a save folder only the
-## scene the program was started with goes on, with the owner's folder.
+## Before the scene enters the tree, a test gives it a save_folder or a data_folder of
+## its own, and may give it the other properties below (section 20). With neither, only
+## the scene the program was started with goes on, in the owner's data folder.
+##
+## Which pack and which save folder are opened is worked out once, in _ready(), by
+## launch_options.gd: the real game, or the practice game with its launch option. With an
+## option that is not known the scene shows UnknownOption and nothing else, for good
+## (section 26, and practice-pack.md, sections 6, 7 and 9).
 ##
 ## show_game(new_game, pack, screen_data) shows any other game in place of the one
 ## on the screen, and play goes on with it. Call it once the scene is in the tree. It
@@ -55,10 +60,17 @@ const BACKGROUND := Color(0.22, 0.22, 0.25)
 const NO_ROLL := "No roll yet. You start on prompt 1."
 const NO_SAVE_FOLDER := "No save folder was given."
 
-var pack_folder := "res://assets/packs/ritual"
+## The pack of the launch option, unless one is given.
+var pack_folder := ""
 ## Made and seeded when the scene starts, unless one is given.
 var rng: RandomNumberGenerator = null
+## Chosen by the launch option inside data_folder, unless one is given. Then the launch
+## option is not looked at.
 var save_folder := ""
+## The folder in which the save folders of both games stand.
+var data_folder := ""
+## The given options of practice-pack.md, 6.2. Only the program reads them from Godot.
+var launch_options := PackedStringArray()
 ## The save rules for save_folder. Made from it, unless one is given.
 var saves: SaveFiles = null
 ## "ready_made" or "new_wizard" presses that button of the start screen at once.
@@ -73,6 +85,7 @@ var creation: Creation = null
 ## there exactly while this is not "".
 var save_error := ""
 
+var _is_practice := false  # by the launch option, whatever the pack is
 var _pack := {}  # of the game or the creation
 var _limits := {}  # of the creation, for the game that it begins
 var _roll := {}  # the last roll, or {} before the first
@@ -119,16 +132,35 @@ func _ready() -> void:
 		rng.randomize()
 	get_viewport().gui_focus_changed.connect(_outline_focus, CONNECT_DEFERRED)
 
-	if save_folder == "" and get_tree().current_scene == self:
-		save_folder = "user://saves"
-	if save_folder == "":
-		var line := UiParts.line(NO_SAVE_FOLDER)
-		line.name = "NoSaveFolder"
-		_page.add_child(line)
+	var opens := _what_opens()
+	if opens.is_empty():
+		_show_only_text("NoSaveFolder", NO_SAVE_FOLDER)
 		return
+	if opens.has("unknown"):
+		_show_only_text("UnknownOption", StartWording.unknown_option_text(opens["unknown"]))
+		return
+	_is_practice = opens["practice"]
+	save_folder = opens["save_folder"]
+	if pack_folder == "":
+		pack_folder = opens["pack_folder"]
 	if saves == null:
 		saves = SaveFiles.new(save_folder, SaveCheck.fits)
 	_show_start_screen().press(start_with)
+
+
+## What LaunchOptions.what_opens() says, or {} if there is no folder to open anything in.
+func _what_opens() -> Dictionary:
+	if save_folder != "":
+		return {"practice": false, "pack_folder": LaunchOptions.REAL_PACK, "save_folder": save_folder}
+	if get_tree().current_scene == self:
+		if data_folder == "":
+			data_folder = LaunchOptions.OWNERS_DATA
+		if launch_options.is_empty():
+			launch_options = LaunchOptions.given_options(
+					OS.get_cmdline_args(), OS.get_cmdline_user_args())
+	if data_folder == "":
+		return {}
+	return LaunchOptions.what_opens(launch_options, data_folder)
 
 
 func _notification(what: int) -> void:
@@ -212,12 +244,20 @@ func _build_play() -> void:
 # --- The screens ---
 
 
+## In place of every screen, when nothing is opened.
+func _show_only_text(node_name: String, text: String) -> void:
+	var line := UiParts.line(text)
+	line.name = node_name
+	line.focus_mode = Control.FOCUS_NONE
+	_page.add_child(line)
+
+
 ## Reads the pack and the save folder again. Writes nothing.
 func _show_start_screen() -> StartScreen:
 	game = null
 	creation = null
 	_can_go_back = Callable()
-	var start := StartScreen.new(saves, save_folder, pack_folder)
+	var start := StartScreen.new(saves, save_folder, pack_folder, _is_practice)
 	start.name = "StartScreen"
 	start.continued.connect(_go_on)
 	start.new_wizard_chosen.connect(_start_new_wizard)

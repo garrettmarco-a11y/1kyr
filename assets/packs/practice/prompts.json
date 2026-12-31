@@ -1,0 +1,51 @@
+{
+  "prompts": [
+    {
+      "number": 1,
+      "entries": [
+        {
+          "text": "This is practice: an ordinary prompt to warm up. A storm is coming, though the sea is far away. Who knocks at your door? Write an Encounter. Then pay for the night with a Skill to check or a Resource to lose. The next roll brings your death.",
+          "steps": [
+            {"kind": "create_entry", "entry_kind": "encounter"},
+            {
+              "kind": "choice",
+              "pick": 1,
+              "options": [
+                [{"kind": "check_skill"}],
+                [{"kind": "lose_resource"}]
+              ]
+            }
+          ]
+        },
+        {
+          "text": "This is practice: the first death. The lamp goes out, and you with it. You die. Your Heir takes over, then carries out the rest: gain a Resource, then check a Skill.",
+          "steps": [
+            {"kind": "die"},
+            {"kind": "gain_resource"},
+            {"kind": "check_skill"}
+          ]
+        },
+        {
+          "text": "This is practice: finding an Heir. Somebody who knows magic asks to be your pupil. Create a Magical Character, then write an Encounter with them. You die again on the next roll. If you do not make this Character your Heir, the line ends there.",
+          "steps": [
+            {"kind": "create_character", "type": "magical"},
+            {"kind": "create_entry", "entry_kind": "encounter"}
+          ]
+        },
+        {
+          "text": "This is practice: the second death. The lamp goes out again. You die. If you have an Heir, they take over. If you have none, the line ends here.",
+          "steps": [
+            {"kind": "die"}
+          ]
+        },
+        {
+          "text": "This is practice: an ordinary prompt for the third wizard, and the last one of this game. What do you do differently from the two before you? Write an Experiment or an Encounter, then check a Skill.",
+          "steps": [
+            {"kind": "create_entry"},
+            {"kind": "check_skill"}
+          ]
+        }
+      ]
+    }
+  ]
+}

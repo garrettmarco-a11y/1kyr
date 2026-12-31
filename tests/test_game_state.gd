@@ -783,7 +783,7 @@ func test_the_fields_are_those_of_the_spec() -> String:
 func test_every_variable_is_saved_or_known_without() -> String:
 	var known := {
 		"game": ["_rng", "_prompts", "_wraps", "_prompt_limit", "_wizard", "_limits",
-			"_events",  # up to here, not in the state
+			"_succession_data", "_events",  # up to here, not in the state
 			"_traits", "_containers", "_movement", "_state", "_request", "_count", "_history",
 			"_ending", "_entry", "_position", "_closing", "_entry_created", "_project_completed",
 			"_magical_character_killed", "_lists", "_step", "_asked", "_completed_id",

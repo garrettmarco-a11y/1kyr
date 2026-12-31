@@ -78,6 +78,7 @@ const WORDS := {
 	"container change": ["given_up", "completed", "lost"],
 	"wizard change": ["died", "took_over"],
 	"step result": ["done", "skipped", "died"],
+	"succession price": ["tradition", "slot", "none"],
 }
 
 const KINDS := {
@@ -252,6 +253,10 @@ const SHAPES := {
 	},
 	"event wizard": {"event": "text", "number": "positive", "change": "wizard change"},
 	"event slots": {"event": "text", "slots": "positive"},
+	# play-screen.md, section 21. No game gives it yet.
+	"event succession_over": {
+		"event": "text", "price": "succession price", "steps_left": "bool",
+	},
 
 	# The requests of prompts-and-movement.md, 10.1 and 10.2. The fields that one has
 	# only in a succession (succession.md, 5.1) may be left out here; save_check.gd

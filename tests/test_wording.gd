@@ -315,6 +315,104 @@ func test_skip_reasons() -> String:
 	return ""
 
 
+# --- hub/specs/succession.md, sections 2.2, 10.2 and 17: "you die", and rows after a death ---
+
+
+func test_you_die() -> String:
+	var die := {"kind": "die"}
+	var problem := _step_lines(die, [[0, "You die"]])
+	if problem == "":
+		problem = _step_lines({"kind": "optional", "steps": [die, CHECK]},
+				[[0, "You may:"], [1, "You die"], [1, "Check a Skill"]])
+	if problem == "":
+		problem = _step_lines({"kind": "choice", "pick": 1, "options": [[die], [CHECK, die]]},
+				[[0, "Pick 1:"], [1, "You die"], [1, "Check a Skill, then you die"]])
+	if problem == "":
+		problem = _same(WordingScript.step_text({"kind": "choice", "pick": 1,
+				"options": [[die], [CHECK]]}), "Pick 1: you die or check a Skill")
+	return problem
+
+
+func test_rows_after_an_unpaid_cost_that_was_succeeded() -> String:
+	var gain := {"kind": "gain_skill"}
+	var steps := [gain, {"kind": "lose_tradition"}, LOSE_RESOURCE, CHECK, _choice(1)]
+	var events := [_event(1, gain, "done", {"asked": true}), _event(2, steps[1], "skipped"),
+			_wizard_event(1, "died"), _event(3, LOSE_RESOURCE, "died"), _wizard_event(2, "took_over")]
+	var expected := ["Done", "Skipped: you have no Tradition to lose.",
+			"Not paid: the wizard died", "Not carried out", "Not carried out"]
+	# While the succession asks, its requests name the step that killed the wizard.
+	var problem := _marks(steps, events, {"step": 3, "step_kind": "succession"}, expected)
+	return problem if problem != "" else _marks(steps, events, {}, expected)
+
+
+func test_rows_after_an_unpaid_cost_inside_a_choice() -> String:
+	var skipped := {"kind": "lose_tradition"}
+	var events := [_event(1, skipped, "skipped", {"inner": true}), _wizard_event(1, "died"),
+			_event(1, _choice(1), "died"), _wizard_event(2, "took_over")]
+	return _marks([_choice(1), CHECK], events, {}, ["Not paid: the wizard died", "Not carried out"])
+
+
+func test_rows_of_you_die_with_steps_after_it() -> String:
+	var die := {"kind": "die"}
+	var steps := [CHECK, die, {"kind": "gain_resource"}, {"kind": "gain_skill"}]
+	var events := [_event(1, CHECK, "done", {"asked": true}), _wizard_event(1, "died"),
+			_wizard_event(2, "took_over")]
+	var problem := _marks(steps, events, {"step": 2, "step_kind": "succession"},
+			["Done", "Now", "Waiting", "Waiting"])
+	if problem == "":
+		events.append(_event(2, die, "done"))
+		problem = _marks(steps, events, {"step": 3}, ["Done", "Done", "Now", "Waiting"])
+	if problem == "":
+		events.append(_event(3, steps[2], "done", {"asked": true}))
+		events.append(_event(4, steps[3], "done", {"asked": true}))
+		problem = _marks(steps, events, {}, ["Done", "Done", "Done", "Done"])
+	return problem
+
+
+## Only a condition that is judged after the succession has the longer reason.
+func test_condition_after_a_succession() -> String:
+	var die := {"kind": "die"}
+	var rows := [
+		["more_relationships_than_experiments",
+			"you do not have more Relationships than Experiments",
+			"not counting the succession, you do not have more Relationships than Experiments"],
+		["project_completed", "no Project was completed on this visit",
+			"not counting the succession, no Project was completed on this visit"],
+		["magical_character_killed", "no Magical Character was killed on this visit",
+			"no Magical Character was killed on this visit"],
+	]
+	for row: Array in rows:
+		var condition := {"kind": "condition", "when": row[0], "steps": [CHECK]}
+		var holder := {"kind": "optional", "steps": [CHECK, condition]}
+		var events := [_event(1, condition, "skipped"), _wizard_event(1, "died"),
+				_wizard_event(2, "took_over"), _event(2, die, "done"),
+				_event(3, condition, "skipped"), _event(4, condition, "skipped", {"inner": true}),
+				_event(4, holder, "done", {"asked": true})]
+		var steps := [condition, die, condition, holder]
+		var problem := _marks(steps, events, {}, ["Skipped: %s." % row[1], "Done",
+				"Skipped: %s." % row[2], "Done"])
+		if problem == "":
+			problem = _same(WordingScript.step_rows(steps, events, {})[3]["note"],
+					"Part skipped: %s." % row[2])
+		if problem == "":
+			problem = _same(WordingScript.skip_reason(events[0], true), row[2])
+		if problem != "":
+			return problem
+	return ""
+
+
+## What can only be said with the line of wizards has no line here.
+func test_event_lines_of_a_succession() -> String:
+	var events := [
+		_wizard_event(1, "died"), _event(1, LOSE_RESOURCE, "died"), _wizard_event(2, "took_over"),
+		{"event": "container", "id": "c_family", "change": "lost"},
+		{"event": "container", "id": "c_prove", "change": "lost"},
+		{"event": "slots", "slots": 4}, _event(1, {"kind": "die"}, "done"),
+	]
+	return _same(WordingScript.event_lines(events, _record()), ["Prove It Was Real is lost.",
+			"The line loses a slot for good. It has 4 slots now."])
+
+
 # --- 6.1: what just happened ---
 
 
@@ -884,6 +982,10 @@ func _trait_event(id: String, action: String) -> Dictionary:
 func _event(position: int, step: Dictionary, result: String, more: Dictionary = {}) -> Dictionary:
 	return {"event": "step", "step": position, "step_kind": step.get("kind", ""), "result": result,
 			"inner": false, "declined": false, "asked": false, "written": step}.merged(more, true)
+
+
+func _wizard_event(number: int, change: String) -> Dictionary:
+	return {"event": "wizard", "number": number, "change": change}
 
 
 func _request(kind: String, step_kind: String, options: Array, more: Dictionary = {}) -> Dictionary:

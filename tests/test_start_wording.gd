@@ -1,6 +1,6 @@
 extends RefCounted
 ## The words of the start screen and about saving, compared with
-## hub/specs/save-and-resume.md and hub/specs/play-screen.md.
+## hub/specs/save-and-resume.md, hub/specs/play-screen.md and hub/specs/practice-pack.md.
 
 const Words := preload("res://scripts/ui/start_wording.gd")
 const SOURCE := "res://scripts/ui/start_wording.gd"
@@ -154,6 +154,30 @@ func test_save_failure_lines() -> String:
 		[Words.save_failure_line("", true), ""],
 		[Words.save_failure_line("", false), ""],
 	])
+
+
+# --- The practice game: practice-pack.md, 8 and 6.3 ---
+
+
+## The line of cases 19, 32 and 33.
+func test_practice_line() -> String:
+	return _all([
+		[Words.PRACTICE_LINE,
+			"This is the practice game. It has its own save and never touches your real game. To play your real game, close this window and start again without --practice."],
+	])
+
+
+## The text of cases 21 and 22.
+func test_unknown_option() -> String:
+	var pairs := []
+	for option: String in ["--pratice", "--Practice", "practice", "--practice=1", "", "--fast"] + ODD_NAMES:
+		pairs.append([Words.unknown_option_text(option),
+			"The option \"" + option + "\" is not known, so nothing was opened. No save was read or changed."
+			+ "\nFor the practice game, start with: -- --practice. For your real game, start with no option."])
+	return _all(pairs)
+
+
+# --- For all of them ---
 
 
 func test_names_come_out_as_typed() -> String:

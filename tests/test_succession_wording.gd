@@ -6,9 +6,6 @@ extends RefCounted
 const SuccessionScript := preload("res://scripts/ui/succession_wording.gd")
 const WordingScript := preload("res://scripts/ui/wording.gd")
 
-const ANSWERING := "answering"
-const READY := "ready_to_roll"
-const OVER := "game_over"
 const LIMITS := {
 	"MAX_ACTIVE_CONTAINERS": 5,
 	"MIN_LINE_SLOTS": 2,
@@ -42,6 +39,9 @@ const KEEP := "Keep which Project? The others are lost, and nothing goes to the 
 const TOOK_OVER := ("Wren takes over and is no longer a Character. You have no Heir now."
 		+ " If you die without one, the line ends.")
 const OVER_COST := "The succession is over. The rest of the prompt is skipped. Roll to go on."
+const OVER_GOES_ON := "The succession is over. The prompt goes on."
+const OVER_ROLL := "The succession is over. Roll to go on."
+const CANCELLED := "The new Experiment completed a Project, so the line loses neither a Tradition nor a slot."
 const NO_HEIR := " There was no living Heir, so the line ends."
 const ODD_NAMES: Array[String] = ["%s", "%d of 100%", "{0}", "[b]Wren[/b]", "\"Wren\" 'W'", "🧙‍♀️ Wren"]
 
@@ -154,77 +154,74 @@ func test_the_packs_text_stands_with_the_first_question_only() -> String:
 # --- 10.2: what just happened ---
 
 
-## Each action of 11.2 that changes something, with the events so far on the visit.
+## Each action of 11.2 that changes something.
 func test_what_happened_in_section_11() -> String:
 	var record := _record()
 	var lose := {"kind": "lose_resource"}
-	var visit := [_trait("book", "check"), _wizard_event(1, "died"), _step(3, lose, "died"),
-			_wizard_event(2, "took_over"), _trait("walls", "lose"), _trait("hum", "lose")]
-	var problem := _happened("the death", visit, [], record, ["Patient Book-Magic is checked.",
+	var problem := _happened("the death", [_trait("book", "check"), _wizard_event(1, "died"),
+			_step(3, lose, "died"), _wizard_event(2, "took_over"), _trait("walls", "lose"),
+			_trait("hum", "lose")], record, ["Patient Book-Magic is checked.",
 			TOOK_OVER, "Every Skill of the first wizard is lost."])
 	if problem == "":
 		_lose_containers(record, "relationship", "")
 		problem = _happened("the last Skill", [_trait("mend", "gain"), _container_event("family", "lost"),
 				_container_event("office", "lost"), _entry_event("encounter_2", "lost"),
-				_entry_event("encounter_3", "lost")], visit, record, ["Mend a Spine is gained.",
+				_entry_event("encounter_3", "lost")], record, ["Mend a Spine is gained.",
 				"Every Relationship of the first wizard is lost. Nothing goes to the Archive."])
 	if problem == "":
 		_lose_containers(record, "project", "prove_it")
 		problem = _happened("the kept Project", [_container_event("learn", "lost"),
 				_container_event("project_1", "lost"), _entry_event("experiment_2", "lost"),
-				_entry_event("experiment_3", "lost")], visit, record,
+				_entry_event("experiment_3", "lost")], record,
 				["Learn to Read the Grimoire is lost.", "Starve the Lodger is lost."])
 	if problem == "":
 		record["entries"].append(_entry("experiment_5", KNOCK, "pending", ""))
 		_place(record, "experiment_5", "project_2", "Answer the Knocking", "project")
 		problem = _happened("the price", [_entry_event("experiment_5", "placed"),
-				{"event": "slots", "slots": 4}], visit, record, [
+				{"event": "slots", "slots": 4}, _over("slot")], record, [
 				"Your Experiment is in Answer the Knocking.",
-				"The line loses a slot for good. It has 4 slots now.", OVER_COST], {}, READY)
+				"The line loses a slot for good. It has 4 slots now.", OVER_COST])
 	return problem
 
 
 func test_no_skill_to_lose_has_no_line() -> String:
-	return _happened("no Skill", [_wizard_event(1, "died"), _wizard_event(2, "took_over")], [],
+	return _happened("no Skill", [_wizard_event(1, "died"), _wizard_event(2, "took_over")],
 			_record(), [TOOK_OVER])
 
 
 ## A Skill paid before the death is not one of those the succession takes.
 func test_a_skill_lost_before_the_death_keeps_its_line() -> String:
 	return _happened("a Skill before", [_trait("hum", "lose"), _wizard_event(1, "died"),
-			_wizard_event(2, "took_over"), _trait("walls", "lose")], [], _record(),
+			_wizard_event(2, "took_over"), _trait("walls", "lose")], _record(),
 			["Hum is lost.", TOOK_OVER, "Every Skill of the first wizard is lost."])
 
 
 func test_a_named_wizard_loses_everything() -> String:
 	var line := [_wizard("", _death(1, 1)), _wizard("Wren", _death(5, 2)), _wizard("Orla")]
 	var record := _record()
-	var visit := [_wizard_event(2, "died"), _wizard_event(3, "took_over"), _trait("walls", "lose")]
-	var problem := _happened("the death", visit, [], record, [
-			TOOK_OVER.replace("Wren", "Orla"), "Every Skill of Wren is lost."], _going_on(), ANSWERING, line)
+	var problem := _happened("the death", [_wizard_event(2, "died"), _wizard_event(3, "took_over"),
+			_trait("walls", "lose")], record,
+			[TOOK_OVER.replace("Wren", "Orla"), "Every Skill of Wren is lost."], line)
 	if problem == "":
-		problem = _happened("the Relationships", [_container_event("family", "lost")], visit, record,
-				["Every Relationship of Wren is lost. Nothing goes to the Archive."], _going_on(),
-				ANSWERING, line)
+		problem = _happened("the Relationships", [_container_event("family", "lost")], record,
+				["Every Relationship of Wren is lost. Nothing goes to the Archive."], line)
 	return problem
 
 
 func test_a_completed_project_cancels_the_price() -> String:
-	var before := [_wizard_event(1, "died"), _step(1, {"kind": "check_skill"}, "died"),
-			_wizard_event(2, "took_over")]
 	var record := _record()
 	var placed := [_entry_event("experiment_1", "placed"), _container_event("prove_it", "completed")]
 	var completed := ["Your Experiment is in Prove It Was Real.",
-			"Prove It Was Real is complete. Its slot is free.",
-			"The new Experiment completed a Project, so the line loses neither a Tradition nor a slot."]
-	var problem := _happened("with an uncheck to come", placed, before, record, completed)
+			"Prove It Was Real is complete. Its slot is free."]
+	var problem := _happened("with an uncheck to come", placed, record, completed)
 	if problem == "":
-		problem = _happened("at the end", placed, before, record, completed + [OVER_COST], {}, READY)
+		problem = _happened("at the end", placed + [_over("none")], record,
+				completed + [CANCELLED, OVER_COST])
 	if problem == "":
-		problem = _happened("unchecked", [_trait("book", "uncheck")], before + placed, record,
-				["Patient Book-Magic is unchecked.", OVER_COST], {}, READY)
+		problem = _happened("unchecked", [_trait("book", "uncheck"), _over("none")], record,
+				["Patient Book-Magic is unchecked.", CANCELLED, OVER_COST])
 	if problem == "":
-		problem = _happened("nothing unchecked", [], before + placed, record, [OVER_COST], {}, READY)
+		problem = _happened("nothing unchecked", [_over("none")], record, [CANCELLED, OVER_COST])
 	return problem
 
 
@@ -233,63 +230,54 @@ func test_a_project_completed_before_the_death_or_after_the_succession() -> Stri
 	var completed := _container_event("prove_it", "completed")
 	var text := "Prove It Was Real is complete. Its slot is free."
 	var problem := _happened("before", [completed, _wizard_event(1, "died"),
-			_wizard_event(2, "took_over")], [], _record(), [text, TOOK_OVER])
-	if problem == "":
-		problem = _happened("after", [completed], [_wizard_event(1, "died"),
-				_wizard_event(2, "took_over"), _step(1, {"kind": "die"}, "done")], _record(), [text], {})
-	return problem
+			_wizard_event(2, "took_over")], _record(), [text, TOOK_OVER])
+	return problem if problem != "" else _happened("after", [completed], _record(), [text])
 
 
 func test_a_tradition_is_lost() -> String:
-	return _happened("a Tradition", [_trait("book", "lose")], [_wizard_event(1, "died"),
-			_step(1, {"kind": "check_skill"}, "died"), _wizard_event(2, "took_over")], _record(),
-			["Patient Book-Magic is lost.", OVER_COST], {}, READY)
+	return _happened("a Tradition", [_trait("book", "lose"), _over("tradition")], _record(),
+			["Patient Book-Magic is lost.", OVER_COST])
 
 
 func test_giving_up_in_a_succession_reads_as_always() -> String:
 	return _happened("given up", [_container_event("family", "given_up"),
-			_entry_event("encounter_1", "saved"), _entry_event("encounter_2", "lost")],
-			[_wizard_event(1, "died"), _wizard_event(2, "took_over")], _record(),
+			_entry_event("encounter_1", "saved"), _entry_event("encounter_2", "lost")], _record(),
 			["Family is given up.", "An entry is saved to the Archive.", "An Encounter is lost."])
 
 
 func test_the_succession_is_over_after_you_die() -> String:
 	var die := {"kind": "die"}
 	var condition := {"kind": "condition", "when": "project_completed", "steps": [die]}
-	var before := [_wizard_event(1, "died"), _wizard_event(2, "took_over")]
 	var slot := {"event": "slots", "slots": 4}
 	var slot_line := "The line loses a slot for good. It has 4 slots now."
-	var goes_on := "The succession is over. The prompt goes on."
-	var over := "The succession is over. Roll to go on."
-	var inner := _step(1, die, "done", true)
+	var ended := [_wizard("", _death(5, 2)), _wizard("Wren")]
 	var rows := [
-		["a question follows", [slot, _step(1, die, "done")], ANSWERING, [slot_line, goes_on]],
-		["the last step", [slot, _step(1, die, "done")], READY, [slot_line, over]],
-		["last in a condition", [slot, inner, _step(1, condition, "done")], READY, [slot_line, over]],
-		["a step after it is skipped", [slot, _step(1, die, "done"), _step(2, condition, "skipped")],
-			READY, [slot_line, goes_on,
-				"Skipped: If a Project was completed: you die."]],
-		["another death", [slot, _step(1, die, "done"), _wizard_event(2, "died"),
-			_wizard_event(3, "took_over")], ANSWERING,
-			[slot_line, goes_on, TOOK_OVER.replace("Wren", "Orla")]],
+		["a question follows", [slot, _over("slot", true), _step(1, die, "done")],
+			[slot_line, OVER_GOES_ON], ended],
+		["the last step", [slot, _over("slot"), _step(1, die, "done")], [slot_line, OVER_ROLL], ended],
+		["last in a condition", [slot, _over("slot"), _step(1, die, "done", true),
+			_step(1, condition, "done")], [slot_line, OVER_ROLL], ended],
+		["a step after it is skipped", [slot, _over("slot", true), _step(1, die, "done"),
+			_step(2, condition, "skipped")], [slot_line, OVER_GOES_ON,
+				"Skipped: If a Project was completed: you die."], ended],
+		["another death", [slot, _over("slot", true), _step(1, die, "done"), _wizard_event(2, "died"),
+			_wizard_event(3, "took_over")], [slot_line, OVER_GOES_ON, TOOK_OVER.replace("Wren", "Orla")],
+			[_wizard("", _death(5, 2)), _wizard("Wren", _death(5, 2)), _wizard("Orla")]],
+		["nothing without the event", [_step(1, die, "done")], [], ended],
 	]
-	var line := [_wizard("", _death(5, 2)), _wizard("Wren"), _wizard("Orla")]
 	for row: Array in rows:
-		var problem := _happened(row[0], row[1], before, _record(), row[3], {}, row[2], line)
+		var problem := _happened(row[0], row[1], _record(), row[2], row[3])
 		if problem != "":
 			return problem
-	return _happened("the end of the game", [_step(1, die, "done")], before, _record(), [], {}, OVER)
+	return ""
 
 
 func test_the_succession_is_over_is_said_once() -> String:
-	var before := [_wizard_event(1, "died"), _step(1, {"kind": "check_skill"}, "died"),
-			_wizard_event(2, "took_over"), {"event": "slots", "slots": 4}]
-	return _happened("a death of age", [_trait("marcus", "age")], before, _record(),
-			["Marcus is dead."], {}, READY)
+	return _happened("a death of age", [_trait("marcus", "age")], _record(), ["Marcus is dead."])
 
 
 func test_a_death_that_ends_the_game_has_no_line() -> String:
-	return _happened("no Heir", [_wizard_event(1, "died")], [], _record(), [], {}, OVER)
+	return _happened("no Heir", [_wizard_event(1, "died")], _record(), [], [_wizard("", _death(5, 2))])
 
 
 ## Without a succession the lines are those of the play screen.
@@ -298,12 +286,12 @@ func test_ordinary_events() -> String:
 	var events := [_trait("walls", "lose"), _container_event("prove_it", "completed"),
 			_container_event("family", "given_up"), _entry_event("encounter_2", "lost"),
 			_step(1, {"kind": "lose_tradition"}, "skipped")]
-	return _happened("ordinary", events, [_trait("book", "check")], record,
-			WordingScript.event_lines(events, record), {}, READY, [_wizard("")])
+	return _happened("ordinary", events, record, WordingScript.event_lines(events, record),
+			[_wizard("")])
 
 
 func test_the_number_of_slots_left_is_the_events() -> String:
-	return _happened("slots", [{"event": "slots", "slots": 7}], [], _record(),
+	return _happened("slots", [{"event": "slots", "slots": 7}], _record(),
 			["The line loses a slot for good. It has 7 slots now."])
 
 
@@ -610,10 +598,10 @@ func test_names_come_out_as_typed() -> String:
 			[SuccessionScript.standing_lines(line, _skill_request(1), "").slice(0, 3), [
 				name + " has died.", "Prompt 3, third entry asked for a cost: lose a Resource."
 					+ " Nothing was left that could pay it.", "You are now " + name + "."]],
-			[_event_lines(before + [_trait("walls", "lose")], [], record, line), [
+			[SuccessionScript.event_lines(before + [_trait("walls", "lose")], record, line), [
 				name + TOOK_OVER.trim_prefix("Wren"), "Every Skill of " + name + " is lost."]],
-			[_event_lines([_container_event("family", "lost"), _container_event("prove_it", "lost")],
-				before, record, line), ["Every Relationship of " + name
+			[SuccessionScript.event_lines([_container_event("family", "lost"),
+				_container_event("prove_it", "lost")], record, line), ["Every Relationship of " + name
 					+ " is lost. Nothing goes to the Archive.", name + " is lost."]],
 			[SuccessionScript.request_words(_keep_request(["prove_it"]), record, LIMITS, line,
 				_succession(), PACK)["groups"][0]["options"][0]["text"],
@@ -756,9 +744,6 @@ func _succession(more: Dictionary = {}) -> Dictionary:
 			"goes_on": false, "project_completed": false}.merged(more, true)
 
 
-func _going_on() -> Dictionary:
-	return _succession({"goes_on": true})
-
 
 func _request(kind: String, step: int, options: Array, more: Dictionary = {}) -> Dictionary:
 	return {"kind": kind, "step_kind": "succession", "step": 3, "options": options,
@@ -808,6 +793,11 @@ func _container_event(id: String, change: String) -> Dictionary:
 
 func _wizard_event(number: int, change: String) -> Dictionary:
 	return {"event": "wizard", "number": number, "change": change}
+
+
+## The event of play-screen.md, section 21.
+func _over(price: String, steps_left: bool = false) -> Dictionary:
+	return {"event": "succession_over", "price": price, "steps_left": steps_left}
 
 
 func _step(position: int, step: Dictionary, result: String, inner: bool = false) -> Dictionary:
@@ -861,22 +851,18 @@ func _words(request: Dictionary, record: Dictionary, expected: Dictionary,
 	return problem if problem != "" else _ids_in(texts)
 
 
-func _happened(what: String, events: Array, before: Array, record: Dictionary, expected: Array,
-		succession: Dictionary = _succession(), state: String = ANSWERING, line: Array = _line()) -> String:
-	var visit := before + events
-	var given := [events, visit, record, line, succession]
+## record and line are those after the action.
+func _happened(what: String, events: Array, record: Dictionary, expected: Array,
+		line: Array = _line()) -> String:
+	var given := [events, record, line]
 	var copy := given.duplicate(true)
-	var lines: Array = SuccessionScript.event_lines(events, visit, record, line, succession, state)
+	var lines: Array = SuccessionScript.event_lines(events, record, line)
 	var problem := _same(lines, expected)
 	if problem == "" and given != copy:
 		problem = "something passed in was changed"
 	if problem == "":
 		problem = _ids_in(lines)
 	return "" if problem == "" else "%s: %s" % [what, problem]
-
-
-func _event_lines(events: Array, before: Array, record: Dictionary, line: Array) -> Array:
-	return SuccessionScript.event_lines(events, before + events, record, line, _succession(), ANSWERING)
 
 
 func _ending(reason: String, cause: Dictionary, line: Array, has_succession: bool, expected: String,

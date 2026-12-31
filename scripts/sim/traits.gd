@@ -9,7 +9,8 @@ extends RefCounted
 ##   offer(step)             the traits the player may pick, and what happens to each
 ##   needs_new_trait(step)   whether the answer describes a new trait instead
 ##   carry_out(step, answer) do it
-## Only carry_out(), declare_dead_of_age() and end_game() change anything.
+## Only carry_out(), declare_dead_of_age(), end_game() and the two actions of a
+## succession below change anything.
 ##
 ## An answer is {"id": ...} to pick a trait. For a new trait it holds "name" and,
 ## where they apply, "type", "disposition", "stationary" and "is_heir".
@@ -26,6 +27,18 @@ extends RefCounted
 ##
 ## A Character who became the wizard has `became_wizard` true and is no longer living,
 ## though `alive` stays true (hub/specs/succession.md, section 3).
+##
+## A succession (hub/specs/succession.md, 5.2, 5.3 and 5.6). At a death the caller asks
+## living_heir(). If there is nobody, the game is over: it calls end_game(). Otherwise it
+## does this, in this order:
+##   1. traditions_held(), and keeps the number: the price depends on it.
+##   2. make_heir_the_wizard(). It takes back the end that an unpaid cost has made, so
+##      it comes before every other change, and never after the game has ended.
+##   3. lose_all_skills(), then carry_out() with a gain_skill step for each new Skill.
+##   4. If the price is a Tradition: offer() and carry_out() with a lose_tradition step.
+## The results of the two new actions are "error" as above, or:
+##   make_heir_the_wizard()  "done" with "id" and "name" of the Character
+##   lose_all_skills()       "done" with "ids" of the Skills lost, in the order gained
 ##
 ## Everything passed in is copied and everything handed out is a copy.
 
@@ -103,7 +116,8 @@ func get_trait(id: String) -> Dictionary:
 
 
 ## True once the wizard has died or end_game() was called. status(), offer() and
-## can_die_of_age() still describe the traits then, but nothing can change.
+## can_die_of_age() still describe the traits then, but nothing can change, unless the
+## Heir becomes the wizard.
 func is_over() -> bool:
 	return _over
 
@@ -111,6 +125,16 @@ func is_over() -> bool:
 ## The ids of the Characters who can be declared dead of age.
 func can_die_of_age() -> Array:
 	return _ids(_by_kind["character"].filter(_may_die_of_age))
+
+
+## A copy of the Character who is the Heir and living, or an empty dictionary.
+func living_heir() -> Dictionary:
+	return _living_heir().duplicate(true)
+
+
+## How many Traditions are held, checked ones included.
+func traditions_held() -> int:
+	return _by_kind["tradition"].filter(_is_held).size()
 
 
 # --- Steps ---
@@ -199,7 +223,29 @@ func declare_dead_of_age(id: String) -> Dictionary:
 	return _done(found, "age")
 
 
-## Refuses every later change. For endings that are decided outside this class,
+## The living Heir takes over: they are the wizard now and nobody is the Heir. Changes
+## are accepted again if a death had ended them. "not_legal" if there is no living Heir.
+func make_heir_the_wizard() -> Dictionary:
+	var heir := _living_heir()
+	if heir.is_empty():
+		return _error("not_legal")
+	heir["became_wizard"] = true
+	heir["is_heir"] = false
+	_over = false
+	return {"result": "done", "id": heir["id"], "name": heir["name"]}
+
+
+## Loses every held Skill at once. Whether each was checked stays as it was.
+func lose_all_skills() -> Dictionary:
+	if _over:
+		return _error("game_over")
+	var held: Array = _by_kind["skill"].filter(_is_held)
+	for skill: Dictionary in held:
+		skill["lost"] = true
+	return {"result": "done", "ids": _ids(held)}
+
+
+## Refuses every later change, until an Heir becomes the wizard. For endings that are decided outside this class,
 ## such as a choice in which no cost can be paid.
 func end_game() -> void:
 	_over = true
@@ -379,6 +425,14 @@ func _find(id: Variant) -> Dictionary:
 			for item: Dictionary in _by_kind[kind]:
 				if item["id"] == id:
 					return item
+	return {}
+
+
+## The Heir who could take over, not a copy; empty if there is none.
+func _living_heir() -> Dictionary:
+	for character: Dictionary in _by_kind["character"]:
+		if character["is_heir"] and _is_living(character):
+			return character
 	return {}
 
 

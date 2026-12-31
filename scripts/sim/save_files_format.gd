@@ -4,12 +4,17 @@ extends RefCounted
 ## The format is in hub/specs/save-and-resume.md, sections 3.2 to 4.2, and the
 ## order of the checks in section 8.1.
 ##
+## Only version 2 is written; 1 and 2 are read. The data of a version 1 file is brought
+## to the form of version 2 by save_upgrade.gd before anything else looks at it, and the
+## file itself stays as it is.
+##
 ## Plain data is a dictionary with text for keys, holding dictionaries, lists,
 ## text, ints, true, false and null. What the fields mean is not looked at here.
 ## Nothing here touches a file.
 
 const WORD := "1kyr-save"
-const VERSION := 1
+const VERSION := 2
+const VERSION_BEFORE := 1
 
 ## The whole numbers that a float, which is what the parser gives, holds exactly.
 const NUMBER_MAX := 9007199254740991
@@ -44,12 +49,14 @@ static func check_bytes(bytes: Variant, fits := Callable()) -> Dictionary:
 	var header := _header(bytes)
 	if header.has("result"):
 		return {"result": header["result"], "data": null}
-	if header["version"] != str(VERSION):
+	if not header["version"] in [str(VERSION), str(VERSION_BEFORE)]:
 		return {"result": "wrong_version", "data": null}
 	var state := _body_state(header)
 	if state != "whole":
 		return {"result": state, "data": null}
 	var data: Variant = _read_body(header["body"])
+	if data != null and header["version"] == str(VERSION_BEFORE):
+		data = SaveUpgrade.to_version_2(data)
 	if data == null or (fits.is_valid() and not fits.call(data)):
 		return {"result": "damaged", "data": null}
 	return {"result": "ready", "data": data}

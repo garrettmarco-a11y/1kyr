@@ -231,7 +231,7 @@ static func ritual() -> Dictionary:
 	return PackLoader.new().load_pack(RITUAL)["pack"]
 
 
-## All 14 limits.
+## All 15 limits.
 static func limits() -> Dictionary:
 	var all := {}
 	var constants: Dictionary = (Balance as Script).get_script_constant_map()

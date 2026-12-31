@@ -231,7 +231,7 @@ func _bad_file(result: String) -> Shared.Folder:
 		"damaged":
 			disk.write("game.sav", Files.with_changed_letter(good))
 		"wrong_version":
-			disk.write("game.sav", Files.with_header("{}", "2"))
+			disk.write("game.sav", Files.with_header("{}", "3"))
 	return disk
 
 

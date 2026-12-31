@@ -6,6 +6,7 @@ extends RefCounted
 const Shared := preload("res://tests/test_game.gd")
 const State := preload("res://tests/test_game_state.gd")
 const GameScript := preload("res://scripts/sim/game.gd")
+const CreationData := preload("res://tests/test_creation_data.gd")
 const RITUAL := "res://assets/packs/ritual"
 const SPEC := "res://hub/specs/wizard-creation.md"
 
@@ -31,6 +32,11 @@ func _created() -> Dictionary:
 
 func _lines() -> Array:
 	return _printed("**The starting lines,**")
+
+
+## The same as the game holds them: it gives each to the first wizard.
+func _lines_in_play() -> Array:
+	return CreationData.with_wizard(_lines())
 
 
 ## Case 4: the linked trait is a Skill.
@@ -183,7 +189,7 @@ func test_case_70_whole_games() -> String:
 						func(size: int) -> int: return answers.randi_range(0, size - 1)))
 			actions += 1
 		p.eq("reason is known", p.g.summary().get("reason") in Shared.REASONS, true)
-		p.eq("starting lines", p.g.history().slice(0, 4), _lines())
+		p.eq("starting lines", p.g.history().slice(0, 4), _lines_in_play())
 		p.reload()
 		problems += p.finish()
 	return problems
@@ -215,7 +221,7 @@ func test_case_72_the_first_roll_is_the_same() -> String:
 
 func test_case_73_the_history_begins_with_the_starting_lines() -> String:
 	var p := _play(_ritual())
-	p.eq("history", p.g.history(), _lines())
+	p.eq("history", p.g.history(), _lines_in_play())
 	p.eq("number of lines", p.g.history().size(), 4)
 	for line: Dictionary in p.g.history():
 		for field: String in ["turn", "prompt", "entry"]:
@@ -249,7 +255,7 @@ func test_case_75_the_line_of_a_lost_entry_stays() -> String:
 	p.roll()
 	p.play_on()
 	p.has("encounter_1", "state", "lost")
-	p.eq("first line", p.g.summary().get("history", [{}])[0], _lines()[0])
+	p.eq("first line", p.g.summary().get("history", [{}])[0], _lines_in_play()[0])
 	return p.finish()
 
 

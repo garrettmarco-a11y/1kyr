@@ -179,6 +179,16 @@ const ROWS := [
 ]
 
 
+## The starting lines as a game holds them: it gives each to the first wizard. What
+## "Begin" hands out is STARTING_LINES, without that field.
+static func lines_in_play() -> Array:
+	return with_wizard(STARTING_LINES)
+
+
+static func with_wizard(lines: Array) -> Array:
+	return lines.map(func(line: Dictionary) -> Dictionary: return line.merged({"wizard": 1}))
+
+
 ## A copy of the Ritual data that a test may change.
 static func ritual() -> Dictionary:
 	return RITUAL.duplicate(true)

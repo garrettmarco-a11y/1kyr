@@ -5,7 +5,7 @@ extends RefCounted
 ## end of this file too.
 
 ## Worked out with Python's hashlib, not with the code under test.
-const SMALL_HEADER := "1kyr-save 1 69 578fa8ab6129b40809027337d711fae476bcd10352fb8477e2924e50c5f2e994\n"
+const SMALL_HEADER := "1kyr-save 2 69 578fa8ab6129b40809027337d711fae476bcd10352fb8477e2924e50c5f2e994\n"
 const SMALL_JSON := '{"a":[1,-5,true,false,null],"z":{},"é":"x\\u000by \\\\v \\"q\\"\\n日本"}'
 
 const MAX := 9007199254740991
@@ -161,15 +161,15 @@ func test_case_55_56_57_damaged() -> String:
 		"only a line feed": "\n".to_utf8_buffer(),
 	}
 	# The same file with a header of another form.
-	for form: Array in [[" 1 ", " 01 "], [" 1 ", " 0 "], [" 1 ", " +1 "], [" 1 ", "  1 "],
-			[" 1 ", " 1 0"], ["1kyr", "\ufeff1kyr"], ["1kyr", "1KYR"], ["\n", " \n"], ["\n", "\r\n"], ["\n", "0\n"]]:
+	for form: Array in [[" 2 ", " 02 "], [" 2 ", " 0 "], [" 2 ", " +2 "], [" 2 ", "  2 "],
+			[" 2 ", " 2 0"], ["1kyr", "\ufeff1kyr"], ["1kyr", "1KYR"], ["\n", " \n"], ["\n", "\r\n"], ["\n", "0\n"]]:
 		var other := header.replace(form[0], form[1])
 		changes[other.c_escape()] = other.to_utf8_buffer() + save.slice(header.length())
 	return _refused(changes, "damaged")
 
 
 func test_case_58_59_another_version() -> String:
-	var newer := with_header('{"new": true}', "2")
+	var newer := with_header('{"new": true}', "3")
 	return _refused({
 		"whole": newer,
 		"cut off after its header": newer.slice(0, newer.find(0x0A) + 1),
@@ -264,11 +264,11 @@ static func bytes_of(given: Dictionary) -> PackedByteArray:
 
 
 ## A right header over any text or bytes, made without the code under test.
-static func with_header(body: String, version := "1") -> PackedByteArray:
+static func with_header(body: String, version := "2") -> PackedByteArray:
 	return with_header_bytes(body.to_utf8_buffer(), version)
 
 
-static func with_header_bytes(body: PackedByteArray, version := "1") -> PackedByteArray:
+static func with_header_bytes(body: PackedByteArray, version := "2") -> PackedByteArray:
 	var context := HashingContext.new()
 	context.start(HashingContext.HASH_SHA256)
 	if not body.is_empty():

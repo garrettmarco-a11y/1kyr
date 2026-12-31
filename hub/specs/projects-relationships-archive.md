@@ -1,6 +1,6 @@
 # Spec: Projects, Relationships and Archive
 
-Stage 1, brought up to Stage 2. Covers the five shared slots, entries, completing a
+Stage 1, brought up to Stage 3. Covers the shared slots, entries, completing a
 Project, giving things up, and the Archive. These are headless rules in `scripts/sim/`.
 `hub/decisions.md` wins over this file.
 
@@ -12,15 +12,16 @@ Owned by other specs, and only referred to here:
 - `play-screen.md`: what the player sees.
 - `wizard-creation.md`: the questions of creation, "Begin", and the created wizard.
 - `save-and-resume.md`: the save file, and the fields of the saved state.
+- `succession.md`: what happens at a death with a living Heir, and how the line loses a slot.
 
 ## 1. What the player sees and does
 
-- The record shows up to five active Projects and Relationships, the Archive, the completed Projects, and everything lost. Nothing the player wrote is ever deleted.
+- The record shows the active Projects and Relationships, at most as many as the line has slots (five to begin with), the Archive, the completed Projects, and everything lost. Nothing the player wrote is ever deleted.
 - The player writes a sentence, then puts it in a Project or Relationship that has space, or starts and names a new one.
 - With no room, the player first gives up one Project or Relationship, and may save one of its entries to the Archive.
 - A third Experiment completes a Project. Its slot is free again and the player may uncheck one Magical Skill or Tradition.
-- A Relationship never completes. When the last one is lost, the game is over.
-- The player makes every choice, even when there is only one option. Projects and Relationships are given up only when a step says so or when there is no room, never freely.
+- A Relationship never completes. When the last one is lost outside a succession, the game is over.
+- The player makes every choice, even when there is only one option. Projects and Relationships are given up only when a step says so, when there is no room, or when a succession leaves too few slots, never freely.
 
 ## 2. Limits
 
@@ -28,7 +29,8 @@ Constants for `scripts/sim/balance.gd`:
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `MAX_ACTIVE_CONTAINERS` | 5 | slots shared by active Projects and Relationships |
+| `MAX_ACTIVE_CONTAINERS` | 5 | slots a line begins with, shared by active Projects and Relationships |
+| `MIN_LINE_SLOTS` | 2 | the fewest slots a line can go on with (`succession.md`, section 6) |
 | `MAX_ENTRIES_PER_CONTAINER` | 3 | entries in one container; a Project that reaches it is completed |
 | `MAX_ARCHIVE_ENTRIES` | 4 | entries in the Archive, Experiments and Encounters together |
 | `COMPLETION_UNCHECKS` | 1 | traits that may be unchecked for each completed Project |
@@ -36,6 +38,9 @@ Constants for `scripts/sim/balance.gd`:
 | `CONTAINER_NAME_MAX_LENGTH` | 80 | longest container name |
 | `ENTRY_TEXT_MIN_LENGTH` | 1 | shortest entry |
 | `ENTRY_TEXT_MAX_LENGTH` | 500 | longest entry |
+
+The number of slots now is part of the state and can fall (`succession.md`, section 6).
+Below, "five" and `MAX_ACTIVE_CONTAINERS` mean that number.
 
 Names and texts have white space removed from both ends before their length is
 checked, and are otherwise kept as typed. These limits also apply to what is typed in
@@ -96,7 +101,7 @@ These hold for the starting data and between any two steps. Tests can check them
 after every change.
 
 1. Experiments are only ever in Projects, and Encounters only in Relationships.
-2. At most `MAX_ACTIVE_CONTAINERS` containers are active.
+2. At most as many containers are active as the line has slots, except during steps 3 to 5 of a succession.
 3. An active Project holds 0, 1 or 2 entries. A completed one holds exactly 3. So **every active Project has space**.
 4. An active Relationship holds 0 to 3 entries.
 5. A lost container's `entries` list is empty.
@@ -106,7 +111,8 @@ after every change.
 ## 4. Counting
 
 Used by conditions such as prompt 3's "more Relationships than Experiments".
-Counts are taken at the moment the condition is reached.
+Counts are taken at the moment the condition is reached. What a succession in the
+same visit did to them is left out (`succession.md`, 2.4).
 
 | Counted | Includes | Leaves out |
 |---|---|---|
@@ -138,6 +144,9 @@ An Experiment's matching kind is a Project; an Encounter's is a Relationship. A
 full Relationship is not offered, so a fourth Encounter is refused. A new
 container starts `active` with only this entry in it.
 
+In a succession a new container is always a legal place, however many are active
+(`succession.md`, section 6).
+
 ### 5.2 Room
 
 There is **no room** exactly when both are true:
@@ -168,14 +177,17 @@ new Relationship.
 After a container is given up there is one free slot and still no other place, so
 the only legal place is a new container. The player still names it.
 
+In a succession there is always room.
+
 ## 6. Giving up a container
 
-This happens in two ways:
+This happens in three ways:
 
 | Cause | May be chosen |
 |---|---|
 | no room for a new entry | any active Project or Relationship, of either kind, empty or not |
 | a `lose_container` step | any active container of the kind the step names, or of either kind if it names none; skipped if there is none |
+| too few slots in a succession (`succession.md`, section 6) | any active container but the last Relationship |
 
 Completed and lost containers are never offered. The player cannot decline.
 
@@ -198,6 +210,9 @@ Then, if the container was a Relationship and none is active now, the game ends
 At most one entry is saved for each container given up. The `pending` entry that
 needed the room is not part of the container and cannot be saved this way.
 
+In steps 3 and 4 of a succession containers are lost without being given up, and
+nothing can be saved (`succession.md`, 5.4 and 5.5).
+
 ## 7. Completing a Project
 
 A Project is completed the moment it holds `MAX_ENTRIES_PER_CONTAINER`
@@ -214,6 +229,7 @@ Rules:
 - **Order against the prompt:** completion belongs to the step that caused it, so it is finished before the prompt's next step. In prompt 4's second entry, "Create an experiment and check a Skill", the player may uncheck a Magical Skill by completing a Project and then check that Skill. In prompt 3's third entry the uncheck comes before "gain a Tradition".
 - **"If this completes a Project"** is true if a step the condition refers to completed at least one. If two moves complete two Projects, the player gets one uncheck for each, straight after each move, but the condition's own steps run once.
 - **Protected:** a completed Project cannot be given up, and its Experiments cannot be lost, moved, saved or dropped. Nothing can be added to it. It never becomes active again.
+- **In a succession** a Project is completed in the same way, and that cancels the price (`succession.md`, 5.6).
 - Relationships never complete. A third Encounter only makes one full: it stays active, keeps its slot, and gives no uncheck.
 
 ## 8. Losing, moving and regaining single entries
@@ -231,7 +247,7 @@ Rules:
 
 - It becomes `lost` and leaves its container or the Archive. It cannot be saved to the Archive instead.
 - With nothing to choose, the step is skipped, even if there are completed Experiments.
-- **An emptied container stays** active, keeps its slot and name, and can take entries again. It goes only when it is given up. An empty Relationship still counts, so losing its last Encounter does not end the game.
+- **An emptied container stays** active, keeps its slot and name, and can take entries again. It goes only when it is given up, or lost in a succession. An empty Relationship still counts, so losing its last Encounter does not end the game.
 
 ### 8.2 Moving an entry (`move_entry`)
 
@@ -244,7 +260,7 @@ Rules:
 
 ### 8.3 Regaining a lost entry (`regain_entry`)
 
-- The player picks a `lost` entry of the step's kind. It does not matter how it was lost: chosen by a step, gone with its container, or dropped from the Archive.
+- The player picks a `lost` entry of the step's kind. It does not matter how it was lost: chosen by a step, gone with its container, also in a succession, or dropped from the Archive.
 - It is then placed as a new entry is (5.1): in an active container with space, or in a new named one if a slot is free. It keeps its id and text. Regaining an entry never brings back its old container.
 - **With no room (5.2), or no lost entry, the step is skipped.** The player is not made to give anything up. For an Experiment, no room means that all five slots hold Relationships.
 - A regained third Experiment completes the Project (section 7).
@@ -266,7 +282,7 @@ Since every active Project has space, this only happens with no active Project.
 - **Giving it up for a new Encounter** ends the game too, even though that Encounter would have started a new Relationship. The Encounter stays on the record as `pending`, so the summary can still show it.
 - Only giving up a Relationship triggers this. Losing or moving its last Encounter does not.
 - After the game ends, every change here is refused with `game_over`.
-- Ending the game and the summary are in `prompts-and-movement.md`. Succession (Stage 3), where losing all Relationships does not end the game, is not covered here.
+- Ending the game and the summary are in `prompts-and-movement.md`. In a succession losing all Relationships does not end the game (`succession.md`).
 
 ## 10. The Archive
 
@@ -274,7 +290,7 @@ Since every active Project has space, this only happens with no active Project.
 - Entries get in only by being saved when their container is given up. They leave only by being dropped for another, lost by a `lose_entry` step, or moved out by a `move_entry` step.
 - Archived entries still count as Experiments or Encounters (section 4).
 - The Archive uses no slot, is not a container and is not a Resource. No step offers it, so it cannot be lost as a whole and cannot pay a cost.
-- An archived Encounter does not stand in for a Relationship: with no active Relationship the game ends, whatever the Archive holds.
+- An archived Encounter does not stand in for a Relationship: outside a succession, with no active Relationship the game ends, whatever the Archive holds.
 
 ## 11. What the rules offer to callers
 
@@ -285,7 +301,8 @@ form matches `traits-and-costs.md`.
 - **Status of a step:** `ready` or `skipped`, without changing anything. Nothing here causes death by cost. An option inside a choice, or an optional step, is offered only when `ready`.
 - **Next question for a step:** what is being asked, and the legal options by id. "New container" and "none" are options of their own, not ids.
 - **Carry out an answer:** the next question; or `done`, with the ids of entries and containers changed and of any Project completed; or `skipped`; or `game_over`, with its reason; or an error.
-- **Hand out the whole state** as plain data, the open question and a container half given up included, and be made again from it. The fields are in `save-and-resume.md`, 2.7.
+- **For a succession:** lose all Relationships, or all active Projects but one; ask `keep_project`; offer places without regard to slots; lose a slot; give up a container without offering the last Relationship (`succession.md`, section 16, part 3).
+- **Hand out the whole state** as plain data, the number of slots (`slots`), the open question and a container half given up included, and be made again from it. The fields are in `save-and-resume.md`, 2.7.
 
 | Step | Skipped when |
 |---|---|

@@ -25,6 +25,9 @@ extends RefCounted
 ## After an error every other field is null, so there is nothing to go on with, and
 ## the generator is unchanged. Otherwise the generator has the saved seed and state.
 ##
+## The data has the form of version 2 (hub/specs/succession.md, 9.1). A file of version 1
+## is brought to it when it is read, so nothing here sees the older form.
+##
 ## The start screen: about(data) says what kind of game was saved.
 ##
 ## The data is trusted: whether it fits is for the caller to find out before. All
@@ -43,6 +46,7 @@ const _LIMITS := {
 	"TRAIT_NAME_MIN_LENGTH": Balance.TRAIT_NAME_MIN_LENGTH,
 	"TRAIT_NAME_MAX_LENGTH": Balance.TRAIT_NAME_MAX_LENGTH,
 	"MAX_ACTIVE_CONTAINERS": Balance.MAX_ACTIVE_CONTAINERS,
+	"MIN_LINE_SLOTS": Balance.MIN_LINE_SLOTS,
 	"MAX_ENTRIES_PER_CONTAINER": Balance.MAX_ENTRIES_PER_CONTAINER,
 	"MAX_ARCHIVE_ENTRIES": Balance.MAX_ARCHIVE_ENTRIES,
 	"COMPLETION_UNCHECKS": Balance.COMPLETION_UNCHECKS,

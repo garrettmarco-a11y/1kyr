@@ -8,8 +8,10 @@ const TRAIT_NAME_MIN_LENGTH := 1
 const TRAIT_NAME_MAX_LENGTH := 80
 
 # Projects, Relationships and the Archive.
-## Slots shared by active Projects and Relationships.
+## Slots shared by active Projects and Relationships, when a line of wizards begins.
 const MAX_ACTIVE_CONTAINERS := 5
+## The fewest slots a line can go on with: one for a Project, one for a Relationship.
+const MIN_LINE_SLOTS := 2
 ## Entries in one container. A Project that reaches it is completed.
 const MAX_ENTRIES_PER_CONTAINER := 3
 ## Experiments and Encounters in the Archive, together.

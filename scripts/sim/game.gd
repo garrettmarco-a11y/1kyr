@@ -2,8 +2,8 @@ extends RefCounted
 ## Game: one whole game played from a loaded pack, as in sections 6 to 13 of
 ## hub/specs/prompts-and-movement.md. It rolls, carries out a prompt entry's steps
 ## one request at a time, asks for the closing entry, counts prompts and ends the
-## game. What a single step does is decided by Traits and Containers, and where
-## the marker goes by Movement.
+## game. What a single step does is decided by Traits and Containers, where the marker
+## goes by Movement, and what comes next in a succession by Succession.
 ##
 ## There is no class_name, because a test has an inner class called Game and Godot
 ## refuses the pair. Load it with:
@@ -16,9 +16,13 @@ extends RefCounted
 ## An event is one of these, in the order they happened since the action began:
 ##   {"event": "trait", "id", "action"}
 ##   {"event": "entry", "id", "change"}      placed, moved, regained, lost, saved
-##   {"event": "container", "id", "change"}  given_up, completed
+##   {"event": "container", "id", "change"}  given_up, completed, lost (in a succession,
+##       without being given up)
 ##   {"event": "step", "step", "step_kind", "result", "inner", "declined",
-##       "asked", "written"}
+##       "asked", "written"}                 done, skipped, died
+##   {"event": "wizard", "number", "change"}  died, took_over
+##   {"event": "slots", "slots"}              one was lost; how many are left
+##   {"event": "succession_over", "price", "steps_left"}
 ## "asked" on a choice, optional or condition covers the steps inside it too. A
 ## Character created only to be killed gives a "create" and then a "kill".
 ##
@@ -33,10 +37,23 @@ extends RefCounted
 ## wizard() and limits() hand back what the game plays with.
 ##
 ## The line: line() hands out every wizard of this game in order, as in section 3 of
-## hub/specs/succession.md. The last is the one playing. For now it holds one wizard,
-## and a death ends the game, by an unpaid cost or by the step "die": no Heir takes over
-## yet, and succession() is always {}. has_succession_data() says whether the pack holds
-## what an Heir is to be asked. It changes nothing in play yet.
+## hub/specs/succession.md. The last is the one playing. has_succession_data() says
+## whether the pack holds what an Heir is to be asked.
+##
+## A death, by an unpaid cost or by the step "die", ends the game if there is no living
+## Heir or the pack has no succession data. Otherwise a succession begins. It asks its
+## questions in the state "answering", as requests with the step_kind "succession", and
+## succession() hands out how far it is. Afterwards an unpaid cost has skipped the rest
+## of the prompt entry, and after "die" the new wizard carries it out.
+##
+## Succession (succession.gd) knows the five steps, their order and the price, and says
+## one task at a time. This file does each task with Traits and Containers. It owns the
+## state, the requests, the events, the line, the count and the endings, so everything a
+## succession changes is changed here. While one goes on, _lists stays as it was at the
+## death, and _step is the step of the task. Containers is told of it with every call.
+##
+## In a game with succession data every death gives the event "wizard", "died", also one
+## that ends the game. Without the data no event of a succession is ever given.
 ##
 ## Saving: to_data() hands out the whole state between two actions as plain data,
 ## the object "game" of save-and-resume.md, 2.4, with the fields of succession.md, 9.1.
@@ -57,6 +74,7 @@ const UNPAID_COST := "unpaid_cost"
 const PROMPT_DEATH := "prompt_death"
 const PROMPT_LIMIT := "prompt_limit"
 const NO_ENTRIES_LEFT := "no_entries_left"
+const NO_SLOT_TO_LOSE := "no_slot_to_lose"
 
 const CLOSING_ENTRY := "closing_entry"
 
@@ -113,7 +131,7 @@ var _request := {}
 var _count := 0
 var _history := []
 var _line := []  # every wizard, in order; the last is playing
-var _succession := {}  # the one going on; always {} for now
+var _succession := {}  # the one going on, or {}
 var _ending := {}  # the summary without its history, record and line
 var _events := []
 
@@ -124,7 +142,7 @@ var _closing := false
 var _entry_created := false
 var _project_completed := false
 var _magical_character_killed := false
-var _margin_ignored := 0  # what successions did to it (succession.md, 2.4); 0 for now
+var _margin_ignored := 0  # what successions of this visit did to _margin()
 
 ## The step lists being run, outermost first. The first belongs to the prompt
 ## entry and the others to a choice, optional or condition. Each holds "step" (the
@@ -417,7 +435,10 @@ func _visit(rolled: Dictionary) -> Dictionary:
 ## Goes on until something must be asked or the visit is over.
 func _run() -> void:
 	while _state == ANSWERING and _request.is_empty():
-		_go_on()
+		if _is_succession():
+			_go_on_with_succession()
+		else:
+			_go_on()
 
 
 func _go_on() -> void:
@@ -450,8 +471,8 @@ func _finish_visit() -> void:
 		_state = READY_TO_ROLL
 
 
-## The wizard playing has died, which ends the game. The reason is UNPAID_COST, with the
-## cost that nothing can pay as its cause, or PROMPT_DEATH.
+## The wizard playing has died. The reason is UNPAID_COST, with the cost that nothing can
+## pay as its cause, or PROMPT_DEATH.
 func _die(reason: String, cause: Dictionary = {}) -> void:
 	_line.back()["death"] = {
 		"reason": reason,
@@ -460,6 +481,11 @@ func _die(reason: String, cause: Dictionary = {}) -> void:
 		"entry": _entry,
 		"turn": _count + 1,
 	}
+	if has_succession_data():
+		_add_wizard_event("died")
+		if not _traits.living_heir().is_empty():
+			_begin_succession(reason)
+			return
 	_end(reason, cause)
 
 
@@ -477,6 +503,83 @@ func _end(reason: String, cause: Dictionary = {}) -> void:
 		"entry": _entry if part_way else 0,
 		"count": _count,
 	}
+
+
+# --- A succession ---
+
+
+func _is_succession() -> bool:
+	return not _succession.is_empty()
+
+
+## Step 1: the Heir becomes the wizard.
+func _begin_succession(reason: String) -> void:
+	_succession = Succession.begun(
+			_traits.traditions_held(), _margin(), reason == PROMPT_DEATH)
+	_entry_created = true
+	if reason == UNPAID_COST:
+		# The step of the prompt entry's own list, which may hold the one that killed.
+		var asked: bool = _lists[1]["asked"] if _lists.size() > 1 else _asked
+		_add_step_event(_lists[0]["steps"][_position - 1], "died", asked, false)
+	var heir := _traits.make_heir_the_wizard()
+	_line.append({"name": heir["name"], "character_id": heir["id"], "death": {}})
+	_add_wizard_event("took_over")
+
+
+## Does the next task, which may open a request.
+func _go_on_with_succession() -> void:
+	var task := Succession.next(_succession, _succession_data, _containers,
+			_limits["MIN_LINE_SLOTS"])
+	match task["task"]:
+		Succession.STEP:
+			_begin(task["step"])
+		Succession.LOSE_SKILLS:
+			for id: String in _traits.lose_all_skills()["ids"]:
+				_add_trait_event(id, "lose")
+		Succession.LOSE_RELATIONSHIPS:
+			var before := _containers.record()
+			_containers.lose_relationships()
+			_add_losses(before, _containers.record(), "lost")
+		Succession.KEEP_PROJECT:
+			_follow_containers(_containers.ask_keep_project())
+		Succession.GIVE_UP:
+			_follow_containers(_containers.ask_give_up())
+		Succession.LOSE_SLOT:
+			_events.append({"event": "slots", "slots": _containers.lose_slot()["slots"]})
+		Succession.END_LINE:
+			_succession = {}
+			_end(NO_SLOT_TO_LOSE)
+		Succession.OVER:
+			_finish_succession(task["price"])
+
+
+func _finish_succession(price: String) -> void:
+	var goes_on: bool = _succession["goes_on"]
+	_margin_ignored += _margin() - _succession["margin_at_death"]
+	_succession = {}
+	_events.append({
+		"event": "succession_over", "price": price, "steps_left": goes_on and _has_steps_left(),
+	})
+	if not goes_on:
+		_finish_visit()
+		return
+	# The questions were those of the step "die", and so of every step that holds it.
+	for list: Dictionary in _lists:
+		list["asked"] = true
+	var innermost: Dictionary = _lists.back()
+	_report(innermost["steps"][innermost["at"] - 1], "done", true)
+
+
+## Whether a step or a pick is still to come, possible or not.
+func _has_steps_left() -> bool:
+	return _lists.any(func(list: Dictionary) -> bool:
+		return list["at"] < list["steps"].size() or list["picks_left"] > 0)
+
+
+## How many more Relationships than Experiments there are; below 0 if there are fewer.
+func _margin() -> int:
+	var counts := _containers.counts()
+	return counts["relationships"] - counts["experiments"]
 
 
 # --- Steps ---
@@ -506,7 +609,7 @@ func _begin(step: Dictionary) -> void:
 			elif Traits.STEP_KINDS.has(step["kind"]):
 				_begin_trait_step()
 			else:
-				_follow_containers(_containers.start(step))
+				_follow_containers(_containers.start(step, _is_succession()))
 
 
 func _open_list(holder: Dictionary, steps: Array, picks: int = 0) -> void:
@@ -521,17 +624,24 @@ func _close_list(result: String) -> void:
 	_report(list["step"], result, list["asked"])
 
 
-## Reports a finished step. Only an answer of "no" or "none" can skip a step that
-## has asked something.
+## Reports a finished step. The steps of a succession are not those of the prompt entry,
+## so they are not reported.
 func _report(step: Dictionary, result: String, asked: bool) -> void:
+	if _is_succession():
+		return
 	if result == "done" and step["kind"] == "create_entry":
 		_entry_created = true
+	_add_step_event(step, result, asked, _lists.size() > 1)
+
+
+## Only an answer of "no" or "none" can skip a step that has asked something.
+func _add_step_event(step: Dictionary, result: String, asked: bool, inner: bool) -> void:
 	_events.append({
 		"event": "step",
 		"step": _position,
 		"step_kind": CLOSING_ENTRY if _closing else step["kind"],
 		"result": result,
-		"inner": _lists.size() > 1,
+		"inner": inner,
 		"declined": result == "skipped" and asked,
 		"asked": asked,
 		"written": {} if _closing else step.duplicate(true),
@@ -567,8 +677,7 @@ func _is_true(condition: String) -> bool:
 		"magical_character_killed":
 			return _magical_character_killed
 		"more_relationships_than_experiments":
-			var counts := _containers.counts()
-			return counts["relationships"] > counts["experiments"]
+			return _margin() - _margin_ignored > 0
 	assert(false, "no such condition: " + condition)
 	return false
 
@@ -590,6 +699,9 @@ func _open_request(asked: Dictionary) -> void:
 	if _closing:
 		_request["step_kind"] = CLOSING_ENTRY
 	_asked = true
+	if _is_succession():
+		_request.merge(Succession.request_fields(_succession, _succession_data), true)
+		return
 	for list: Dictionary in _lists:
 		list["asked"] = true
 
@@ -760,7 +872,7 @@ func _answer_containers(value: Variant) -> String:
 	if value is Dictionary and not _is_new_container(value):
 		return "bad_value"
 	var before := _containers.record()
-	var result := _containers.answer(value)
+	var result := _containers.answer(value, _is_succession())
 	if result["result"] == "error":
 		return result["error"]
 	_request = {}
@@ -768,12 +880,16 @@ func _answer_containers(value: Variant) -> String:
 		_add_history_line()
 	elif asked["kind"] == "place_entry":
 		_add_entry_event(asked["entry_id"], _PLACED_AS[_step["kind"]])
-	_add_losses(before, _containers.record())
+	_add_losses(before, _containers.record(),
+			"lost" if asked["kind"] == "keep_project" else "given_up")
 
 	if result["just_completed"].is_empty():
 		_follow_containers(result)
 		return ""
-	_project_completed = true
+	if _is_succession():
+		_succession["project_completed"] = true
+	else:
+		_project_completed = true
 	# One answer places one entry, so it completes at most one Project.
 	_completed_id = result["just_completed"][0]
 	_add_container_event(_completed_id, "completed")
@@ -835,13 +951,13 @@ func _add_history_line() -> void:
 	})
 
 
-## Reports what one answer took off the record: a container given up, then the
-## entry dropped from the Archive, the one saved, and those lost.
-func _add_losses(before: Dictionary, after: Dictionary) -> void:
+## Reports what was taken off the record at once: the containers, with how they went,
+## then the entry dropped from the Archive, the one saved, and those lost.
+func _add_losses(before: Dictionary, after: Dictionary, how: String) -> void:
 	for i: int in before["containers"].size():
 		var now: Dictionary = after["containers"][i]
 		if now["state"] == Containers.LOST and before["containers"][i]["state"] != Containers.LOST:
-			_add_container_event(now["id"], "given_up")
+			_add_container_event(now["id"], how)
 	_add_entries_that_went(before, after, Containers.ARCHIVED, Containers.LOST, "lost")
 	_add_entries_that_went(before, after, Containers.ACTIVE, Containers.ARCHIVED, "saved")
 	_add_entries_that_went(before, after, Containers.ACTIVE, Containers.LOST, "lost")
@@ -861,3 +977,8 @@ func _add_entry_event(id: String, change: String) -> void:
 
 func _add_container_event(id: String, change: String) -> void:
 	_events.append({"event": "container", "id": id, "change": change})
+
+
+## Of the wizard playing, by their number in the line.
+func _add_wizard_event(change: String) -> void:
+	_events.append({"event": "wizard", "number": _line.size(), "change": change})
